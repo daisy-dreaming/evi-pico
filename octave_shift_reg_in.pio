@@ -1,0 +1,73 @@
+; PIO program to shift in data 1 byte at a time w/ external clock
+; PIN 0 CLK (out)
+; PIN 1 CNTRL (out)
+; PIN 2 DATA (in)
+
+.program octave_shift_reg_in
+
+.side_set 2 
+
+; Read a byte of data from a shift register (parallel-serial D-flip-flop). f = base_freq
+.wrap_target
+    enable:
+        ; push any existing data in the ISR to the FIFO, P/S low, clk high
+        push noblock        side 0b01 [4]
+        nop                 side 0b01 [4]
+        ; reset bit counter, P/S low, clk low
+        set x, 7            side 0b00 [4]
+        nop                 side 0b00 [4]
+    shift_bit: ; Read 1 bit of data into ISR on sampled on falling edge of clock
+        ; P/S high, clk high
+        nop                 side 0b11 [4]   
+        nop                 side 0b11 [4]
+        ; read data bit, P/S high, clk low
+        in pins, 1          side 0b10 [4]   
+        jmp x-- shift_bit   side 0b10 [4] ; loop for full byte
+.wrap
+
+; cycle count:
+; push - 5
+; nop - 5
+; set - 5
+; nop - 5
+; loop: x 8 times
+    ; nop - 5
+    ; nop - 5
+    ; in - 5
+    ; jmp - 5
+; total: 4*5 + 8*(4*5) = 9*4*5 = 180 cycles, so T_byte = 180/150 MHz = 1.20 us, f = 833.3 kB/s (byte/s)
+; T_clk = 20/150 MHz = 133.3 ns, f = 7.5 MHz, or 7.5 Mb/s (bit/s)
+
+% c-sdk {
+// this is a raw helper function for use by the user which sets up the GPIO output, and configures the SM to output on a particular pin
+
+static inline void octave_shift_reg_in_program_init(PIO pio, uint sm, uint offset, uint pin, float clk_div) {
+    pio_sm_config c = octave_shift_reg_in_program_get_default_config(offset);
+    // Set clk freq
+    sm_config_set_clkdiv(&c, clk_div);
+
+    // Map the state machine's IN pin group to pin 2
+    sm_config_set_in_pin_base(&c, pin+2);
+    // Map the OUT pin group to pin 0,1
+    sm_config_set_set_pins(&c, pin, 2);
+    sm_config_set_out_pins(&c, pin, 2);
+    sm_config_set_sideset_pin_base(&c, pin);
+    sm_config_set_sideset(&c, 2, false, false);
+
+    // Set shift direction to big-endian (shift left)
+    sm_config_set_in_shift(&c, false, false, 8);
+    sm_config_set_out_shift(&c, false, false, 8);
+
+    // Initialize the 3 gpios
+    for (int i = 0; i < 3; i++) {
+        pio_gpio_init(pio, pin+i);
+    }
+    // Set the pin directions
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 2, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin+2, 1, false);
+    
+    // Load our configuration, and jump to the start of the program
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

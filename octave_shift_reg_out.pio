@@ -1,0 +1,55 @@
+; PIO program to shift out data 1 byte at a time w/ external clock
+; PIN 0 CLK (in)
+; PIN 1 P/S (in)
+; PIN 2 DATA_OUT (out)
+; PIN 7-4 DATA_IN[3:0] (in)
+
+.program octave_shift_reg_out
+
+.wrap_target
+    enable:
+        wait 0 pin 0    ; wait for clk low (falling edge)
+        jmp pin shift   ; P/S low = parallel, high = serial
+        in pins, 8      ; read 3 input data pins
+        mov osr, isr    ; copy to osr
+        out null, 20    ; shift into most significant byte, and cut off lowest 4 bits: (x >> 4) << 24
+    shift:
+        wait 1 pin 0    ; wait for clk high (rising edge)
+        out pins, 1     ; output msb of osr to data pin
+.wrap
+
+% c-sdk {
+// this is a raw helper function for use by the user which sets up the GPIO output, and configures the SM to output on a particular pin
+
+static inline void octave_shift_reg_out_program_init(PIO pio, uint sm, uint offset, uint pin, float clk_div) {
+    pio_sm_config c = octave_shift_reg_out_program_get_default_config(offset);
+    // Set clk freq
+    sm_config_set_clkdiv(&c, clk_div);
+
+    // Map the state machine's IN pin group to pin 0,1
+    sm_config_set_in_pin_base(&c, pin);
+    ; sm_config_set_in_pin_count(&c, 8);
+    sm_config_set_jmp_pin(&c, pin + 1);
+
+    // Map the OUT pin group to pin 2
+    sm_config_set_set_pins(&c, pin+2, 1);
+    sm_config_set_out_pins(&c, pin+2, 1);
+
+    // Set shift direction to big-endian (shift left)
+    sm_config_set_in_shift(&c, false, false, 8);
+    sm_config_set_out_shift(&c, false, false, 8);
+
+    // Initialize the 3 gpios
+    for (int i = 0; i < 8; i++) {
+        pio_gpio_init(pio, pin+i);
+    }
+    // Set the pin directions
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 2, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin+2, 1, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin+4, 4, false);
+
+    // Load our configuration, and jump to the start of the program
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

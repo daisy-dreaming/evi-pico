@@ -1,0 +1,9 @@
+// configure systicks
+systick_hw->rvr = 0x00FFFFFF; // set reload reg to max 24-bit val
+systick_hw->csr = 0x5; // clk src = sys clk [4], enable tick [1]
+systick_hw->cvr = 0x0; // write anything to clear val
+sleep_us(1);
+t0 = systick_hw->cvr;
+// target code to measure timing
+t1 = systick_hw->cvr;
+systick_hw->csr = 0x4; // clk src = sys clk [4], disable tick [0]

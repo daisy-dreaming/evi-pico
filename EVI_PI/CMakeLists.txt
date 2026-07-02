@@ -35,6 +35,7 @@ project(EVI_Pi C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
+
 if (TARGET tinyusb_device)
     # Add executable. Default name is the project name, version 0.1
     add_executable(EVI_Pi
@@ -59,6 +60,7 @@ if (TARGET tinyusb_device)
         pico_stdlib
         pico_cyw43_arch_none
         pico_time
+        pico-lfs
         hardware_pio
         hardware_adc
         hardware_i2c

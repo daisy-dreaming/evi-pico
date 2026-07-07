@@ -6,54 +6,24 @@
 #include <math.h>
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
-#include "hardware/pio.h"
-#include "hardware/i2c.h"
+#include "pico/sync.h"
+#include "usb_midi2.h"
+
+
+
+
+
+static struct lfs_config *lfs_cfg;
+static lfs_t lfs;
 
 #define BASE_FREQ 150000000
 
-#define BASE_NOTE 25
-
-#define I2C_ADDR_TS 0x20 // I2C address for the touch sensor
-#define REG_ADDR_TS 0x00 // Register address for the touch sensor data
-
-#define MIDI_CABLE_NUM 0
-#define MIDI_CHANNEL   0
-
-#define MIDI_NOTE_ON_TH  0x10
-#define MIDI_NOTE_OFF_TH 0x04
-
-// input shift register
-PIO pio_in;
-uint sm_in;
-uint offset_in;
-// initialize pins with PIO
-uint clk_out_pin;
-uint ps_out_pin;
-uint data_in_pin;
-
-// output shift reg
-PIO pio_out;
-uint sm_out;
-uint offset_out;
-// initialize pins with PIO
-uint clk_in_pin;
-uint ps_in_pin;
-uint data_out_pin;
-uint data0_in_pin;
-uint data1_in_pin;
-uint data2_in_pin;
-uint data3_in_pin;
 
 
-struct midi_state_t * midi_state;
-uint8_t n;
-uint8_t oct_data_in;
-uint32_t octave;
-uint8_t key4;
 
-uint32_t i2c_cnt;
-uint32_t keys_data_in;
-uint32_t key_data;
+
+
+
 
 int t0;
 int t1;
@@ -61,20 +31,7 @@ int t_sum;
 float delta_t;
 int c;
 
-uint32_t decode_gray_code(uint8_t input, bool touch_sensor) {
-    // Implement logic as switch to model a mux/lut
-    switch (input) {
-        case 0b000: return 0b000; // 0
-        case 0b001: return 0b001; // 1
-        case 0b011: return 0b010; // 2
-        case 0b010: return 0b011; // 3
-        case 0b110: return 0b100; // 4
-        case 0b111: return 0b101; // 5
-        case 0b101: return 0b110; // 6
-        case 0b100: return 0b111; // 7
-        default:    return 0b100; // default case: 4 to be in middle octave
-    }
-}
+
 
 uint32_t decode_keys_lut(uint8_t input) {
     // Implement logic as switch to model a mux/lut
@@ -368,23 +325,24 @@ const char *note_names[19] = {"C#","D","Eb","E","F","F#","G","Ab","A","Bb","B","
 
 
 typedef enum {
-    MIDI_MISC_FN          = 0x0, // size: 1-3, Miscellaneous function codes. Reserved for future extensions.
-    MIDI_CABLE_EVT        = 0x1, // size: 1-3, Cable events. Reserved for future extensions.
-    MIDI_SYS_COMMON_2B    = 0x2, // size: 2, Two-byte System Common messages like MTC, SongSelect, etc.
-    MIDI_SYS_COMMON_3B    = 0x3, // size: 3, Three-byte System Common messages like SPP, etc.
-    MIDI_SYSEX_START      = 0x4, // size: 3, SysEx starts or continues
-    MIDI_SYSEX_END_1B     = 0x5, // size: 1, Single-byte System Common Message or SysEx ends with following single byte.
-    MIDI_SYSEX_END_2B     = 0x6, // size: 2, SysEx ends with following two bytes.
-    MIDI_SYSEX_END_3B     = 0x7, // size: 3, SysEx ends with following three bytes.
-    MIDI_NOTE_OFF         = 0x8, // size: 3, Note-off
-    MIDI_NOTE_ON          = 0x9, // size: 3, Note-on
-    MIDI_POLY_KEYPRESS    = 0xA, // size: 3, Poly-KeyPress
-    MIDI_CONTROL_CHANGE   = 0xB, // size: 3, Control Change
-    MIDI_PROGRAM_CHANGE   = 0xC, // size: 2, Program Change
-    MIDI_CHANNEL_PRESSURE = 0xD, // size: 2, Channel Pressure
-    MIDI_PITCH_BEND       = 0xE, // size: 3, PitchBend Change
-    MIDI_SINGLE_BYTE      = 0xF  // size: 1, Single Byte
+    MIDI_MISC_FN        = 0x0, // size: 1-3, Miscellaneous function codes. Reserved for future extensions.
+    MIDI_CABLE_EVT      = 0x1, // size: 1-3, Cable events. Reserved for future extensions.
+    MIDI_SYS_COMMON_2B  = 0x2, // size: 2, Two-byte System Common messages like MTC, SongSelect, etc.
+    MIDI_SYS_COMMON_3B  = 0x3, // size: 3, Three-byte System Common messages like SPP, etc.
+    MIDI_SYSEX_START    = 0x4, // size: 3, SysEx starts or continues
+    MIDI_SYSEX_END_1B   = 0x5, // size: 1, Single-byte System Common Message or SysEx ends with following single byte.
+    MIDI_SYSEX_END_2B   = 0x6, // size: 2, SysEx ends with following two bytes.
+    MIDI_SYSEX_END_3B   = 0x7, // size: 3, SysEx ends with following three bytes.
+    MIDI_NOTE_OFF       = 0x8, // size: 3, Note-off
+    MIDI_NOTE_ON        = 0x9, // size: 3, Note-on
+    MIDI_POLY_KEYPRESS  = 0xA, // size: 3, Poly-KeyPress
+    MIDI_CTRL_CHANGE    = 0xB, // size: 3, Control Change
+    MIDI_PROG_CHANGE    = 0xC, // size: 2, Program Change
+    MIDI_CH_PRESSURE    = 0xD, // size: 2, Channel Pressure
+    MIDI_PITCH_BEND     = 0xE, // size: 3, PitchBend Change
+    MIDI_SINGLE_BYTE    = 0xF  // size: 1, Single Byte
 } midi_cin_t;
+
 
 uint8_t midi_cin_size[16] = {
     0, // 0x0: Miscellaneous function codes. Reserved for future extensions.
@@ -405,14 +363,17 @@ uint8_t midi_cin_size[16] = {
     1, // 0xF: Single Byte
 };
 
+
 typedef enum {
     MIDI_MOD_WHEEL = 0x1, // Modulation Wheel
     MIDI_BREATH_CTRL = 0x2, // Breath Controller
+    MIDI_FOOT_CTRL = 0x4, // Foot Controller
     MIDI_PORT_TIME = 0x5, // Portamento Time
     MIDI_CH_VOLUME = 0x7, // Channel Volume
     MIDI_EXP_CTRL = 0xB, // Expression Controller
     MIDI_SUSTAIN_PEDAL = 0x40, // Sustain Pedal (on/off)
-    MIDI_PORTAMENTO = 0x41, // Portamento (on/off)
+    MIDI_PORTAMENTO = 0x41, // Portamento (on/off)    
+    MIDI_SOUND_CTRL_5 = 0x4A, // Sound Controller 5 default: brightness (filter cutoff)
     MIDI_PORT_CTRL = 0x54, // Portamento Control
     MIDI_ALL_SOUND_OFF = 0x78, // All Sound Off
     MIDI_RESET_ALL_CTRL = 0x79, // Reset All Controllers
@@ -431,6 +392,7 @@ struct midi_state_t {
     uint8_t portamento_val;
     bool mod_wheel_on;
     uint8_t mod_wheel_val;
+    uint8_t extra_ctrl_val;
 };
 
 uint8_t read_octave_shift_reg(PIO pio, uint sm, uint8_t n_reads) {

@@ -15,15 +15,13 @@ if(WIN32)
 else()
     set(USERHOME $ENV{HOME})
 endif()
-set(sdkVersion 2.2.0)
+set(sdkVersion 2.3.0)
 set(toolchainVersion 14_2_Rel1)
-set(picotoolVersion 2.2.0-a4)
+set(picotoolVersion 2.3.0)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
 if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
-# Include pico-lfs library
-add_subdirectory(libs/pico-lfs)
 # ====================================================================================
 set(PICO_BOARD pico2_w CACHE STRING "Board type")
 
@@ -35,12 +33,16 @@ project(EVI_Pi C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
+# pico lfs
+add_subdirectory(libs/pico-lfs)
 
 if (TARGET tinyusb_device)
     # Add executable. Default name is the project name, version 0.1
     add_executable(EVI_Pi
         EVI_Pi.c
         usb_descriptors.c
+        usb_midi2.c
+        config.c
     )
 
     pico_set_program_name(EVI_Pi "EVI_Pi")
@@ -69,7 +71,10 @@ if (TARGET tinyusb_device)
         tinyusb_device
         tinyusb_board
     )
-
+    target_compile_definitions(EVI_Pi PRIVATE
+        LFS_THREADSAFE=1
+        LFS_NO_DEBUG=1
+    )
     # Add the standard include files to the build
     target_include_directories(
         EVI_Pi PRIVATE ${CMAKE_CURRENT_LIST_DIR}

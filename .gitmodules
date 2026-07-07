@@ -4,6 +4,6 @@
 [submodule "EVI_Pi/libs/minIni"]
 	path = EVI_Pi/libs/minIni
 	url = https://github.com/compuphase/minIni.git
-[submodule "EVI_Pi/libs/--force"]
-	path = EVI_Pi/libs/--force
+[submodule "EVI_Pi/--force"]
+	path = EVI_Pi/--force
 	url = https://github.com/compuphase/minIni.git

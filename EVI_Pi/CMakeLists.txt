@@ -35,6 +35,8 @@ pico_sdk_init()
 
 # pico lfs
 add_subdirectory(libs/pico-lfs)
+add_subdirectory(libs/minIni)
+
 
 if (TARGET tinyusb_device)
     # Add executable. Default name is the project name, version 0.1
@@ -63,6 +65,7 @@ if (TARGET tinyusb_device)
         pico_cyw43_arch_none
         pico_time
         pico-lfs
+        minIni
         hardware_pio
         hardware_adc
         hardware_i2c

@@ -9,13 +9,11 @@
 #include "pico_lfs.h"
 #include "minIni.h"
 
-#define 
-
 #define CAL_CURVE_SIZE 5
+
 typedef struct evi_config_t {
-    char connection[20];
-    bool mono_mode;
-    bool poly_mode;
+    char connection[16];
+    char mono_poly_mode[16];
     uint8_t breath_ctrl_fn;
     uint8_t bite_ctrl_fn;
     uint8_t extra_ctrl_fn;
@@ -29,10 +27,10 @@ typedef struct evi_config_t {
     uint32_t extra_ctrl_curve_out[CAL_CURVE_SIZE];
 };
 
-struct evi_config_t * evi_config;
-struct lfs_config *lfs_cfg;
-lfs_t *lfs;
-lfs_file_t *config_file;
+extern struct evi_config_t * evi_config;
+extern struct lfs_config *lfs_cfg;
+extern lfs_t *lfs;
+extern lfs_file_t *config_file;
 
 void init_lfs(void);
 

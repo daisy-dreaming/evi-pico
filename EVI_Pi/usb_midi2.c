@@ -51,6 +51,74 @@
 #define UMP_ATTR_PROFILE          0x02
 #define UMP_ATTR_PITCH_7_9        0x03  // Pitch 7.9 format
 
+typedef enum {
+    MIDI_MISC_FN        = 0x0, // size: 1-3, Miscellaneous function codes. Reserved for future extensions.
+    MIDI_CABLE_EVT      = 0x1, // size: 1-3, Cable events. Reserved for future extensions.
+    MIDI_SYS_COMMON_2B  = 0x2, // size: 2, Two-byte System Common messages like MTC, SongSelect, etc.
+    MIDI_SYS_COMMON_3B  = 0x3, // size: 3, Three-byte System Common messages like SPP, etc.
+    MIDI_SYSEX_START    = 0x4, // size: 3, SysEx starts or continues
+    MIDI_SYSEX_END_1B   = 0x5, // size: 1, Single-byte System Common Message or SysEx ends with following single byte.
+    MIDI_SYSEX_END_2B   = 0x6, // size: 2, SysEx ends with following two bytes.
+    MIDI_SYSEX_END_3B   = 0x7, // size: 3, SysEx ends with following three bytes.
+    MIDI_NOTE_OFF       = 0x8, // size: 3, Note-off
+    MIDI_NOTE_ON        = 0x9, // size: 3, Note-on
+    MIDI_POLY_KEYPRESS  = 0xA, // size: 3, Poly-KeyPress
+    MIDI_CTRL_CHANGE    = 0xB, // size: 3, Control Change
+    MIDI_PROG_CHANGE    = 0xC, // size: 2, Program Change
+    MIDI_CH_PRESSURE    = 0xD, // size: 2, Channel Pressure
+    MIDI_PITCH_BEND     = 0xE, // size: 3, PitchBend Change
+    MIDI_SINGLE_BYTE    = 0xF  // size: 1, Single Byte
+} midi_cin_t;
+typedef enum {
+    MIDI_MOD_WHEEL  = 0x1, // Modulation Wheel
+    MIDI_BREATH_CTRL = 0x2, // Breath Controller
+    MIDI_FOOT_CTRL  = 0x4, // Foot Controller
+    MIDI_PORT_TIME  = 0x5, // Portamento Time
+    MIDI_CH_VOLUME  = 0x7, // Channel Volume
+    MIDI_EXP_CTRL   = 0xB, // Expression Controller
+    MIDI_SUSTAIN_PEDAL = 0x40, // Sustain Pedal (on/off)
+    MIDI_PORTAMENTO   = 0x41, // Portamento (on/off)    
+    MIDI_SOUND_CTRL_5 = 0x4A, // Sound Controller 5 default: brightness (filter cutoff)
+    MIDI_PORT_CTRL  = 0x54, // Portamento Control
+    MIDI_MONO_ON  = 0x7E, // Mono Mode On
+    MIDI_POLY_ON  = 0x7F // Poly Mode On
+} midi_ctrlr_num_t;
+struct midi_state_t {
+    bool note_on;
+    uint8_t note_val;
+    uint8_t velocity;
+    uint8_t vibrato_val;
+    uint8_t pitch_bend_val;
+    bool sustain;
+    bool portamento_on;
+    uint8_t portamento_val;
+    bool mod_wheel_on;
+    uint8_t mod_wheel_val;
+    uint8_t extra_ctrl_val;
+};
+
+uint8_t midi_cin_size[16] = {
+    0, // 0x0: Miscellaneous function codes. Reserved for future extensions.
+    0, // 0x1: Cable events. Reserved for future extensions.
+    2, // 0x2: Two-byte System Common messages like MTC, SongSelect, etc.
+    3, // 0x3: Three-byte System Common messages like SPP, etc.
+    3, // 0x4: SysEx starts or continues
+    1, // 0x5: Single-byte System Common Message or SysEx ends with following single byte.
+    2, // 0x6: SysEx ends with following two bytes.
+    3, // 0x7: SysEx ends with following three bytes.
+    3, // 0x8: Note-off
+    3, // 0x9: Note-on
+    3, // 0xA: Poly-KeyPress
+    3, // 0xB: Control Change
+    2, // 0xC: Program Change
+    2, // 0xD: Channel Pressure
+    3, // 0xE: PitchBend Change
+    1, // 0xF: Single Byte
+};
+const char *note_names[19] = {"C#","D","Eb","E","F","F#","G","Ab","A","Bb","B","C","C#","D","Eb","E","F","F#","G"};
+
+
+
 //--------------------------------------------------------------------+
 // MIDI 2.0 UMP Builders - Full Spec Coverage
 //--------------------------------------------------------------------+

@@ -14,8 +14,7 @@
 
 // default values
 #define DEFAULT_CONNECTION_TYPE 0 // 0 = usb (default), 1 = bluetooth
-#define DEFAULT_MONO_MODE true
-#define DEFAULT_POLY_MODE false
+#define DEFAULT_MONO_POLY_MODE 0  // 0 = mono, 1 = poly
 
 #define DEFAULT_BREATH_CTRL_FN 0x02
 #define DEFAULT_BITE_CTRL_FN   0x41
@@ -23,8 +22,6 @@
 
 #define DEFAULT_NOTE_ON_TH  0x0100
 #define DEFAULT_NOTE_OFF_TH 0x0200
-
-
 
 static const float default_breath_curve_in[CAL_CURVE_SIZE] = {
     0, 0.8, 1.6, 2.5, 3.3
@@ -89,14 +86,10 @@ void init_lfs(void) {
 }
 
 static inline void init_default_config(struct evi_config_t * config) {
-    if (DEFAULT_CONNECTION_TYPE==0) {
-        strcpy(config->connection,"usb");
-    }
-    else if (DEFAULT_CONNECTION_TYPE == 1) {
-        strcpy(config->connection,"bluetooth");
-    }
-    config->mono_mode      = DEFAULT_MONO_MODE;
-    config->poly_mode      = DEFAULT_POLY_MODE;
+    char * connection_type = (DEFAULT_CONNECTION_TYPE) ? "bluetooth" : "usb";
+    strcpy(config->connection,connection_type);
+    char * mono_poly_mode = (DEFAULT_MONO_POLY_MODE) ? "poly" : "mono";
+    strcpy(config->mono_poly_mode,mono_poly_mode);
     config->breath_ctrl_fn = DEFAULT_BREATH_CTRL_FN;
     config->bite_ctrl_fn   = DEFAULT_BITE_CTRL_FN;
     config->extra_ctrl_fn  = DEFAULT_EXTRA_CTRL_FN;
@@ -120,24 +113,8 @@ static int ini_callback(const char *Section, const char *Key, const char *Value,
         if (strcmp(key,"connection")==0) {
             strcpy(config->connection,Value)
         }
-        else if(strcmp(key,"mono_mode")==0) {
-            if ((strcmp(Value,"true")==0) || (strtol(Value)==1))
-                config->mono_mode = 1;
-            else if ((strcmp(Value,"false")==0) || (strtol(Value)==0))
-                config->mono_mode = 0;
-            else
-                config->mono_mode = DEFAULT_MONO_MODE;
-        }
-        else if(strcmp(Value,"poly_mode")==0) {
-            if ((strcmp(Value,"true")==0) || (strtol(Value)==1))
-                config->poly_mode = 1;
-            else if ((strcmp(Value,"false")==0) || (strtol(Value)==0))
-                config->poly_mode = 0;
-            else
-                config->poly_mode = DEFAULT_POLY_MODE;
-            // Check that only mono or poly is true
-            if (config->mono_mode == config->poly_mode)
-                config->mono_mode = !config->poly_mode;
+        else if(strcmp(key,"mono_poly_mode")==0) {
+            strcpy(config->mono_poly_mode,Value)
         }
     }
     // MIDIMappings

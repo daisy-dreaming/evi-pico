@@ -1,26 +1,6 @@
 #include "EVI_Pi.h"
-// #include <stdio.h>
-// #include <math.h>
-
-// #include "pico/stdlib.h"
-// #include "pico/cyw43_arch.h"
-#include "pico/time.h"
-#include "hardware/structs/systick.h"
-
-// #include "hardware/pio.h"
-// #include "hardware/i2c.h"
-#include "hardware/adc.h"
-
-#include "bsp/board_api.h"
-#include "tusb.h"
-
-#include "octave_shift_reg_in.pio.h"
-#include "octave_shift_reg_out.pio.h"
 
 // globals
-
-
-
 
 int main()
 {
@@ -30,34 +10,18 @@ int main()
     adc_init();
     // usb init
     board_init();
-    
-
-    
-
+    // lfs and config init
+    init_lfs();
+    int err = init_config(evi_config);
     // PIO initialization
+    init_pios();
 
-    // Input shift reg
-    bool success = pio_claim_free_sm_and_add_program_for_gpio_range(&octave_shift_reg_in_program, &pio_in, &sm_in, &offset_in, clk_out_pin, 3, true);
-    hard_assert(success);
-    octave_shift_reg_in_program_init(pio_in, sm_in, offset_in, clk_out_pin, clk_div);
-    printf("Loaded program at %d\n", offset_in);
-    // Output shift reg
-    success = pio_claim_free_sm_and_add_program_for_gpio_range(&octave_shift_reg_out_program, &pio_out, &sm_out, &offset_out, clk_in_pin, 8, true);
-    hard_assert(success);
-    octave_shift_reg_out_program_init(pio_out, sm_out, offset_out, clk_in_pin, clk_div);
-    printf("Loaded program at %d\n", offset_out);
 
     // I2C initialization
     // placeholder for later
     // will use i2c touch sensor array for keys and other sensors
     
-    // initialize adc pin
-    // uint adc_pin = 26;
-    // const float conversion_factor = 3.3f / (1 << 12); // 12-bit ADC, assume 3.3V max
-    // adc_gpio_init(adc_pin);
-    // adc_select_input(adc_pin - 26);
-    // uint16_t adc_value;
-    // float adc_voltage;
+
 
     // uint8_t data = 0;
     // uint32_t data_out = 0;

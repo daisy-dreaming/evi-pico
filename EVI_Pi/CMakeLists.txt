@@ -34,9 +34,7 @@ project(EVI_Pi C CXX ASM)
 pico_sdk_init()
 
 # pico lfs
-add_subdirectory(libs/pico-lfs)
-add_subdirectory(libs/minIni)
-
+add_subdirectory(libs/pico-lfs libs/minIni)
 
 if (TARGET tinyusb_device)
     # Add executable. Default name is the project name, version 0.1

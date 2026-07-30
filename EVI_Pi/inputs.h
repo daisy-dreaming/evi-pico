@@ -1,14 +1,17 @@
+#ifndef INPUTS_H
+#define INPUTS_H
+
 #include <stdio.h>
 #include <stdint.h>
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
+#include "pico/time.h"
 #include "hardware/pio.h"
 #include "hardware/i2c.h"
 #include "hardware/adc.h"
-#include "config.h"
-#include "usb_midi2.h"
 #include "octave_shift_reg_in.pio.h"
 #include "octave_shift_reg_out.pio.h"
+#include "config.h"
 
 #define BASE_FREQ 150000000
 
@@ -16,17 +19,9 @@
 #define REG_ADDR_TS 0x00 // Register address for the touch sensor data
 
 #define BASE_ADC_PIN 26
-
 #define BASE_NOTE 25
 
-#define MIDI_CABLE_NUM 0
-#define MIDI_CHANNEL   0
-
-#define MIDI_NOTE_ON_TH  0x10
-#define MIDI_NOTE_OFF_TH 0x04
-
-#define MIDI_EXTRA_CTRL_FN MIDI_MOD_WHEEL
-#define MIDI_SUS_TH 0x3F
+#define MENU_INPUT_QUEUE_SIZE 512
 
 // input shift register
 extern PIO  pio_in;
@@ -51,13 +46,47 @@ extern uint data2_in_pin;
 extern uint data3_in_pin;
 extern float clk_div;
 
-extern uint8_t n;
-extern uint8_t oct_data_in;
-extern uint32_t octave;
-extern uint8_t key4;
+// initialize adc pins
+extern uint breath_ctrl_adc_pin;
+extern uint bite_sensor_adc_pin;
+extern float conversion_factor;
 
-extern uint32_t i2c_cnt;
-extern uint32_t keys_data_in;
-extern uint32_t key_data;
+// state for keeping track of midi events
+typedef struct MIDIInputEvent {
+    uint8_t note;
+    uint32_t breath_ctrl_val;
+    uint32_t bite_ctrl_val;
+    uint32_t extra_ctrl_val;
+    uint32_t vibrato;
+    uint32_t pitch_bend;
+    uint16_t timestamp;
+} midi_input_event_t;
 
-struct midi_state_t get_midi_event(uint8_t loopback_val);
+typedef struct MenuInputEvent {
+    int8_t wheel;
+    bool up;
+    bool down;
+    bool left;
+    bool right;
+    bool center;
+} menu_input_event_t;
+
+typedef struct MenuInputFIFO {
+    menu_input_event_t fifo[MENU_INPUT_QUEUE_SIZE];
+    int head;
+    int tail;
+    uint16_t size;
+} menu_input_fifo_t;
+
+void init_pios(void);
+void deinit_pios(void);
+void init_adc_gpios(void);
+void init_menu_inputs(void);
+void deinit_menu_inputs(void);
+bool menu_inputs_isempty(void);
+bool menu_inputs_isfull(void);
+menu_input_event_t get_menu_input(void);
+void menu_inputs_process(void);
+midi_input_event_t read_midi_inputs_process(uint32_t loopback_val);
+
+#endif // INPUTS_H

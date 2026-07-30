@@ -22,14 +22,41 @@ uint data2_in_pin = 12;
 uint data3_in_pin = 13;
 
 // initialize adc pins
-uint breath_ctrl_adc_pin = 26;
+uint breath_sensor_adc_pin = 26;
 uint bite_sensor_adc_pin = 27;
-static const float conversion_factor = 3.3f / (1 << 12); // 12-bit ADC, assume 3.3V max
-adc_gpio_init(breath_ctrl_adc_pin);
-adc_gpio_init(bite_sensor_adc_pin);
+float conversion_factor = 3.3f / ((1<<12) - 1); // 12-bit ADC, assume 3.3V max
+
+absolute_time_t button_timeout = 0;
+
 static inline float read_adc(int pin) {
     adc_select_input(pin - BASE_ADC_PIN);
     return (float) adc_read() * conversion_factor;
+}
+static inline uint32_t interpf2i(float input,float cal_curve_in[CAL_CURVE_SIZE], uint32_t cal_curve_out[CAL_CURVE_SIZE]) {
+    int sect;
+    // find what points the input is between
+    for (int i=0; i < (CAL_CURVE_SIZE-1); i++) {
+        if ((input >= cal_curve_in[i]) && (input <= cal_curve_in[i+1])) {
+            sect = i;
+            break;
+        }
+    }
+    float b = (cal_curve_out[sect+1] - cal_curve_out[sect]) / (cal_curve_in[sect+1] - cal_curve_in[sect]);
+    // linear interpolation between points b(x-x0) + y0
+    return (uint32_t) (b*(input - cal_curve_in[sect]) + cal_curve_out[sect]);
+}
+static inline uint32_t interpi2i(uint32_t input, uint32_t cal_curve_in[CAL_CURVE_SIZE], uint32_t cal_curve_out[CAL_CURVE_SIZE]) {
+    int sect;
+    // find what points the input is between
+    for (int i=0; i < (CAL_CURVE_SIZE-1); i++) {
+        if ((input >= cal_curve_in[i]) && (input <= cal_curve_in[i+1])) {
+            sect = i;
+            break;
+        }
+    }
+    float b = (float) (cal_curve_out[sect+1] - cal_curve_out[sect]) / (float) (cal_curve_in[sect+1] - cal_curve_in[sect]);
+    // linear interpolation between points b(x-x0) + y0
+    return (uint32_t) (b*(input - cal_curve_in[sect]) + cal_curve_out[sect]);
 }
 
 // PIO clk freq
@@ -47,6 +74,84 @@ void init_pios(void) {
     hard_assert(success);
     octave_shift_reg_out_program_init(pio_out, sm_out, offset_out, clk_in_pin, clk_div);
     printf("Loaded program at %d\n", offset_out);
+}
+void deinit_pios(void) {
+    pio_remove_program_and_unclaim_sm(&octave_shift_reg_in_program, pio_in, sm_in, offset_in);
+    pio_remove_program_and_unclaim_sm(&octave_shift_reg_out_program, pio_out, sm_out, offset_out);
+}
+
+void init_adc_gpios(void) {
+    adc_gpio_init(breath_sensor_adc_pin);
+    adc_gpio_init(bite_sensor_adc_pin);
+}
+
+menu_input_fifo_t menu_inputs;
+
+bool menu_inputs_isempty(void) {
+    return (menu_inputs.size==0);
+}
+bool menu_inputs_isfull(void) {
+    return (menu_inputs.size==MENU_INPUT_QUEUE_SIZE);
+}
+static inline menu_input_event_t menu_inputs_peek_head(void) {
+    return menu_inputs.fifo[menu_inputs.head];
+}
+static inline menu_input_event_t menu_inputs_peek_tail(void) {
+    return menu_inputs.fifo[menu_inputs.tail];
+}
+static inline void menu_inputs_queue(menu_input_event_t event) {
+    if (menu_inputs_isfull()) {
+        printf("Menu inputs FIFO overflow\n");
+    }
+    else {
+        menu_inputs.tail = (menu_inputs.tail+1) % MENU_INPUT_QUEUE_SIZE;
+        menu_inputs.fifo[menu_inputs.tail] = event;
+        menu_inputs.size++;
+    }
+}
+static inline menu_input_event_t menu_inputs_dequeue(void) {
+    menu_input_event_t event = {0};
+    if (menu_inputs_isempty()) {
+        printf("Menu inputs FIFO underflow\n");
+    }
+    else {
+        event = menu_inputs.fifo[menu_inputs.head];
+        menu_inputs.head = ((menu_inputs.head - 1)==0) ? (MENU_INPUT_QUEUE_SIZE-1) : menu_inputs.head-1;
+        menu_inputs.size--;
+    }
+    return event;
+}
+static inline menu_input_event_t read_menu_inputs(menu_input_event_t loopback) {
+    return loopback;
+}
+
+menu_input_event_t get_menu_input(void) {
+    return menu_inputs_dequeue();
+}
+
+void init_menu_inputs(void) {
+    menu_inputs.size = 0;
+    menu_inputs.head = 0;
+    menu_inputs.tail = -1;
+    button_timeout = make_timeout_time_ms(0);
+}
+
+void deinit_menu_inputs(void) {
+    while (!menu_inputs_isempty())
+    {
+        menu_inputs_dequeue();
+    }
+}
+
+void menu_inputs_process(void) {
+    // get inputs
+    menu_input_event_t event = read_menu_inputs((menu_input_event_t){0});
+    menu_input_event_t last = menu_inputs_peek_tail();
+    // only queue inputs if they have changed or wheel still spinning
+    if ((time_reached(button_timeout) && (event.wheel!=0 || event.up || event.down || event.left || event.right || (event.center && !last.center))) || (event.wheel!=last.wheel || event.up != last.up || event.down!=last.down || event.left!=last.left || event.right!=last.right || event.center!=last.center)) {
+        menu_inputs_queue(event);
+        button_timeout = make_timeout_time_ms(evi_config->t_button_click_ms);
+    }
 }
 
 static const uint8_t note_seq[] = {
@@ -347,27 +452,6 @@ static inline uint32_t decode_keys_lut(uint8_t input) {
         default: return 11; // default to middle C
     }
 }
-static inline uint32_t get_note(uint8_t loopback_val) {
-    // Read octave data
-    uint8_t d_oct_in = read_octave_shift_reg(pio_in, sm_in, n);
-    // Read touch (trumpet) keys
-    uint32_t d_keys_in = read_i2c(I2C_ADDR_TS, REG_ADDR_TS, loopback_val);
-    // octave touch bar (1st bit) OR with 4th (pinkie if I add it) key
-    d_keys_in |= (d_oct_in & 0b0001) << 4;
-    uint8_t d_sus_in = (d_keys_in & 0x100) >> 8; // 9th key is sustain
-    // just take the 8 lsb for key data
-    d_keys_in &= 0xFF;
-    // Remove 1st bit since redundant, decode octave roller gray code
-    d_oct_in = d_oct_in>>1;
-    uint8_t n_oct = decode_gray_code(d_oct_in, false);
-    printf("Octave input: 0x%01X, decoded: 0x%01X\n", d_oct_in, n_oct);
-    uint32_t n_keys = decode_keys_lut(d_keys_in);
-    const char * note = note_names[n_keys];
-    uint32_t n_note = n_keys + 12*n_oct + BASE_NOTE; // shift octave to be above
-    printf("octave input: 0b%03b, val: %d keys input: 0b%07b, val: %d\n", d_oct_in, n_oct, d_keys_in, n_keys);
-    printf("note: %s%d, val: %d\n",note,n_oct + 1 + (n_keys+1)/12,n_note);
-    return n_note;
-}
 static inline uint8_t read_octave_shift_reg(PIO pio, uint sm, uint8_t n_reads) {
     // reads n times to clear fifo and returns most recent value
     uint8_t data_in_arr[n_reads];
@@ -380,77 +464,59 @@ static inline uint32_t read_i2c(uint8_t i2c_addr, uint8_t reg_addr, uint32_t dat
     // Implement I2C read logic here
     return data; // Placeholder return value
 }
-static inline uint8_t read_breath_sensor(uint8_t loopback_val) {
-    // Read pressure sensor over I2C
-    // Scale and offset to 0-127 for MIDI values
-    return loopback_val; // Placeholder return value
+static inline uint32_t read_breath_sensor(uint32_t loopback_val) {
+    float V_in = read_adc(breath_sensor_adc_pin);
+    return interpf2i(V_in,evi_config->breath_curve_in,evi_config->breath_curve_out);
 }
-static inline uint8_t read_bite_sensor(uint8_t loopback_val) {
-    // Second pressure sensor for bite pressure
-    // Implement pressure sensor reading logic here
-    return loopback_val; // Placeholder return value
+static inline uint32_t read_bite_sensor(uint32_t loopback_val) {
+    float V_in = read_adc(bite_sensor_adc_pin);
+    return interpf2i(V_in,evi_config->bite_curve_in,evi_config->bite_curve_out);
 }
-static inline uint8_t read_extra_controller(uint8_t loopback_val) {
+static inline uint32_t read_extra_controller(uint32_t loopback_val) {
+    uint32_t C_in = read_i2c(I2C_ADDR_TS,REG_ADDR_TS,0x00);
+    return interpi2i(C_in,evi_config->extra_ctrl_curve_in,evi_config->extra_ctrl_curve_out);
+}
+static inline uint32_t read_vibrato_sensor(uint32_t loopback_val) {
     // read capaciance to digital converter over I2C
     // scale and offset to 0-127 for midi values
     return loopback_val; // Placeholder return value
 }
-static inline uint8_t read_vibrato_sensor(uint8_t loopback_val) {
+static inline uint32_t read_pitch_bend_sensor(uint32_t loopback_val) {
     // read capaciance to digital converter over I2C
     // scale and offset to 0-127 for midi values
     return loopback_val; // Placeholder return value
 }
-static inline uint8_t read_pitch_bend_sensor(uint8_t loopback_val) {
-    // read capaciance to digital converter over I2C
-    // scale and offset to 0-127 for midi values
-    return loopback_val; // Placeholder return value
+static inline uint32_t get_note(uint16_t loopback_val) {
+    // Read octave data
+    uint8_t d_oct_in = read_octave_shift_reg(pio_in, sm_in, n);
+    // Read touch (trumpet) keys
+    uint32_t d_keys_in = read_i2c(I2C_ADDR_TS, REG_ADDR_TS, loopback_val);
+    // octave touch bar (1st bit) OR with 4th (pinkie if I add it) key
+    d_keys_in |= (d_oct_in & 0b0001) << 4;
+    uint8_t d_sus_in = (d_keys_in & 0x100) >> 8; // 9th key is sustain
+    // just take the 8 lsb for key data
+    d_keys_in &= 0xFF;
+    // Remove 1st bit since redundant, decode octave roller gray code
+    d_oct_in = d_oct_in>>1;
+    uint8_t n_oct = decode_gray_code(d_oct_in, false);
+    // printf("Octave input: 0x%01X, decoded: 0x%01X\n", d_oct_in, n_oct);
+    uint32_t n_keys = decode_keys_lut(d_keys_in);
+    // const char * note = note_names[n_keys];
+    uint32_t n_note = n_keys + 12*n_oct + BASE_NOTE; // shift octave to be above
+    // printf("octave input: 0b%03b, val: %d keys input: 0b%07b, val: %d\n", d_oct_in, n_oct, d_keys_in, n_keys);
+    // printf("note: %s%d, val: %d\n",note,n_oct + 1 + (n_keys+1)/12,n_note);
+    return n_note;
 }
-
-struct midi_state_t get_inputs(uint8_t loopback_val) {
-    struct midi_state_t midi_state_in;
-    // Get current breath, bite, and extra ctrl fn's from config
-    midi_state_in.breath_ctrl_fn = evi_config->breath_ctrl_fn;
-    midi_state_in.bite_ctrl_fn = evi_config->bite_ctrl_fn;
-    midi_state_in.extra_ctrl_fn = evi_config->extra_ctrl_fn;
+midi_input_event_t read_midi_inputs_process(uint32_t loopback_val) {
+    midi_input_event_t inputs;
     // read octave and keys, decode to midi note value
-    midi_state_in.note.pitch = get_note(loopback_val);
+    inputs.note = get_note(loopback_val);
     // velocity, histeresis for note on/off
-    midi_state_in.note.velocity = read_breath_sensor(0xFF); // Full velocity
-    if (midi_state_in.velocity > MIDI_NOTE_ON_TH) {
-        midi_state_in.note_on = true;
-    }
-    else if (midi_state_in.velocity < MIDI_NOTE_OFF_TH) {
-        midi_state_in.note_on = false;
-    }
-    // portamento
-    midi_state_in.portamento_val = read_bite_sensor(0x00);
-    if (midi_state_in.portamento_val > 0) {
-        midi_state_in.portamento_on = true;
-    }
-    else {
-        midi_state_in.portamento_on = false;
-    }
-    // vibrato and pitch bend
-    midi_state_in.vibrato_val = read_vibrato_sensor(0x00);
-    midi_state_in.pitch_bend_val = read_pitch_bend_sensor(0x40);
-    switch (MIDI_EXTRA_CTRL_FN) {
-        case MIDI_MOD_WHEEL:
-            midi_state_in.mod_wheel_val = read_extra_controller(0x00);
-            midi_state_in.mod_wheel_on = (midi_state_in.mod_wheel_val > 0) ? true : false;
-            break;
-        case MIDI_FOOT_CTRL:
-            midi_state_in.extra_ctrl_val = read_extra_controller(0x00);
-            break;
-        case MIDI_SUSTAIN_PEDAL:
-            midi_state_in.extra_ctrl_val = read_extra_controller(0x00);
-            midi_state_in.sustain = (midi_state_in.extra_ctrl_val > MIDI_SUS_TH) ? true : false;
-            break;
-        case MIDI_SOUND_CTRL_5:
-            midi_state_in.extra_ctrl_val = read_extra_controller(0x00);
-            break;
-        default:
-            midi_state_in.extra_ctrl_val = read_extra_controller(0x00);
-            break;
-    }
-    return midi_state_in;
+    inputs.breath_ctrl_val = read_breath_sensor(0x08000);
+    inputs.bite_ctrl_val = read_bite_sensor(0x01000);
+    inputs.extra_ctrl_val = read_extra_controller(0x0);
+    inputs.vibrato = read_vibrato_sensor(0);
+    inputs.pitch_bend = read_pitch_bend_sensor(0);
+    inputs.timestamp = (uint16_t) (time_us_64() >> 5); // shift to be 32us resolution for usb midi2.0 standard
+    return inputs;
 }

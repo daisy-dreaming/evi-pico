@@ -34,15 +34,18 @@ project(EVI_Pi C CXX ASM)
 pico_sdk_init()
 
 # pico lfs
-add_subdirectory(libs/pico-lfs libs/minIni)
+add_subdirectory(libs/pico-lfs)
+add_subdirectory(libs/minIni)
 
 if (TARGET tinyusb_device)
     # Add executable. Default name is the project name, version 0.1
     add_executable(EVI_Pi
         EVI_Pi.c
         usb_descriptors.c
-        usb_midi2.c
         config.c
+        menu.c
+        usb_midi2.c
+        inputs.c
     )
 
     pico_set_program_name(EVI_Pi "EVI_Pi")
@@ -54,14 +57,14 @@ if (TARGET tinyusb_device)
 
     # Modify the below lines to enable/disable output over UART/USB
     pico_enable_stdio_uart(EVI_Pi 0)
-    pico_enable_stdio_usb(EVI_Pi 0)
+    pico_enable_stdio_usb(EVI_Pi 1)
 
     # Add libraries to the build
-    target_link_libraries(
-        EVI_Pi
+    target_link_libraries(EVI_Pi PRIVATE
         pico_stdlib
         pico_cyw43_arch_none
         pico_time
+        pico_sync
         pico-lfs
         minIni
         hardware_pio
@@ -71,10 +74,6 @@ if (TARGET tinyusb_device)
         hardware_sync
         tinyusb_device
         tinyusb_board
-    )
-    target_compile_definitions(EVI_Pi PRIVATE
-        LFS_THREADSAFE=1
-        LFS_NO_DEBUG=1
     )
     # Add the standard include files to the build
     target_include_directories(

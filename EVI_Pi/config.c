@@ -14,15 +14,24 @@
 
 // default values
 #define DEFAULT_CONNECTION_TYPE 0 // 0 = usb (default), 1 = bluetooth
+#define DEFAULT_T_DEGLITCH_MS 40
+#define DEFAULT_T_BUTTON_CLICK_MS 100
+#define DEFAULT_GROUP 0
+#define DEFAULT_CHANNEL 0
+#define DEFAULT_PROGRAM 0
+#define DEFAULT_BANK 0
 #define DEFAULT_MONO_POLY_MODE 0  // 0 = mono, 1 = poly
-
-#define DEFAULT_BREATH_CTRL_FN 0x02
-#define DEFAULT_BITE_CTRL_FN   0x41
-#define DEFAULT_EXTRA_CTRL_FN  0x01
-
+#define DEFAULT_VELOCITY_MAPPING 2
+#define DEFAULT_PORTAMENTO_MAPPING 3
+#define DEFAULT_SUSTAIN_MAPPING 4
+#define DEFAULT_CH_VOLUME_MAPPING 1
+#define DEFAULT_CH_VOLUME 100
+#define NOT_ACTIVE -1
+// #define DEFAULT_BREATH_CTRL_FN 0x02
+// #define DEFAULT_BITE_CTRL_FN   0x41
+// #define DEFAULT_EXTRA_CTRL_FN  0x01
 #define DEFAULT_NOTE_ON_TH  0x0100
 #define DEFAULT_NOTE_OFF_TH 0x0200
-
 static const float default_breath_curve_in[CAL_CURVE_SIZE] = {
     0, 0.8, 1.6, 2.5, 3.3
 };
@@ -42,13 +51,13 @@ static const uint32_t default_extra_ctrl_curve_out[CAL_CURVE_SIZE] = {
     0x00000000, 0x08000000, 0x20000000, 0x80000000, 0xFFFFFFFF
 };
 
-struct evi_config_t * evi_config;
+evi_config_t *evi_config;
 
 struct lfs_config *lfs_cfg;
 lfs_t *lfs;
 
 static char *dir_path = "/config";
-static char *file_path = "/config/EVI_Pi.conf";
+static char *file_path = "/config/EVI_Pi.cfg";
 
 // lfs initialization/config
 lfs_file_t *config_file;
@@ -85,16 +94,39 @@ void init_lfs(void) {
     }
 }
 
-static inline void init_default_config(struct evi_config_t * config) {
+static inline void init_default_config(evi_config_t * config) {
     char * connection_type = (DEFAULT_CONNECTION_TYPE) ? "bluetooth" : "usb";
     strcpy(config->connection,connection_type);
+    config->t_deglitch_ms = DEFAULT_T_DEGLITCH_MS;
+    config->t_button_click_ms = DEFAULT_T_BUTTON_CLICK_MS;
+    config->group = DEFAULT_GROUP;
+    config->channel = DEFAULT_CHANNEL;
+    config->program = DEFAULT_PROGRAM;
+    config->bank = DEFAULT_BANK;
     char * mono_poly_mode = (DEFAULT_MONO_POLY_MODE) ? "poly" : "mono";
     strcpy(config->mono_poly_mode,mono_poly_mode);
-    config->breath_ctrl_fn = DEFAULT_BREATH_CTRL_FN;
-    config->bite_ctrl_fn   = DEFAULT_BITE_CTRL_FN;
-    config->extra_ctrl_fn  = DEFAULT_EXTRA_CTRL_FN;
-    config->note_on_th     = DEFAULT_NOTE_ON_TH;
-    config->note_off_th    = DEFAULT_NOTE_OFF_TH;
+    config->breath_ctrl  = NO_MAPPING;
+    config->bc_default   = NOT_ACTIVE;
+    config->velocity     = BREATH_CTRL;
+    config->vel_default  = NOT_ACTIVE;
+    config->pressure     = NO_MAPPING;
+    config->pres_default = NOT_ACTIVE;
+    config->portamento   = BITE_CTRL;
+    config->port_default = NOT_ACTIVE;
+    config->sustain      = EXTRA_CTRL;
+    config->sus_th       = 0x00001000;
+    config->mod_wheel    = NO_MAPPING;
+    config->mw_default   = NOT_ACTIVE;
+    config->filter       = NO_MAPPING;
+    config->fltr_default = NOT_ACTIVE;
+    config->foot_ctrl    = NO_MAPPING;
+    config->fc_default   = NOT_ACTIVE;
+    config->ch_volume    = CONST;
+    config->chv_default  = DEFAULT_CH_VOLUME;
+    config->exp_ctrl     = NO_MAPPING;
+    config->ec_default   = NOT_ACTIVE;
+    config->note_on_th   = DEFAULT_NOTE_ON_TH;
+    config->note_off_th  = DEFAULT_NOTE_OFF_TH;
     for (int i=0; i<CAL_CURVE_SIZE; i++) {
         config->breath_curve_in[i] = default_breath_curve_in[i];
         config->breath_curve_out[i] = default_breath_curve_out[i];
@@ -105,95 +137,175 @@ static inline void init_default_config(struct evi_config_t * config) {
     }
 }
 
-static int ini_callback(const char *Section, const char *Key, const char *Value,struct evi_config_t *config) {
+static inline int parse_config(const char *Section, const char *Key, const char *Value,evi_config_t *config) {
+    char *endptr;
     // Check sections
-    // Settings
-    if (strcmp(Section,"Settings")==0) {
+    // Device
+    if (strcmp(Section,"Device")==0) {
         // Check keys
-        if (strcmp(key,"connection")==0) {
-            strcpy(config->connection,Value)
+        if (strcmp(Key,"connection")==0) {
+            strcpy(config->connection,Value);
         }
-        else if(strcmp(key,"mono_poly_mode")==0) {
-            strcpy(config->mono_poly_mode,Value)
+        if (strcmp(Key,"t_deglitch_ms")==0) {
+            config->t_deglitch_ms = strtol(Value,&endptr,0);
+        }
+        if (strcmp(Key,"t_button_click_ms")==0) {
+            config->t_button_click_ms = strtol(Value,&endptr,0);
         }
     }
-    // MIDIMappings
-    else if (strcmp(Section,"MIDIMappings")==0) {
-        if (strcmp(Key,"breath_controller")==0)
-            config->breath_ctrl_fn = strtol(Value);
-        else if (strcmp(Key,"bite_controller")==0)
-            config->bite_ctrl_fn = strtol(Value);
-        else if (strcmp(Key,"extra_controller")==0)
-            config->extra_ctrl_fn = strtol(Value);
+    // MIDI
+    else if (strcmp(Section,"MIDI")==0) {
+        if (strcmp(Key,"group")==0) {
+            config->group = strtol(Value,&endptr,0);
+        }
+        else if (strcmp(Key,"channel")==0) {
+            config->channel = strtol(Value,&endptr,0);
+        }
+        else if (strcmp(Key,"program")==0) {
+            config->program = strtol(Value,&endptr,0);
+        }
+        else if (strcmp(Key,"bank")==0) {
+            config->bank = strtol(Value,&endptr,0);
+        }
+        else if(strcmp(Key,"mono_poly_mode")==0) {
+            strcpy(config->mono_poly_mode,Value);
+        }
+    }
+    else if (strcmp(Section,"Mappings")==0) {
+        // breath controller
+        if (strcmp(Key,"breath_ctrl")==0)
+            config->breath_ctrl = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"bc_default")==0)
+            config->bc_default = strtol(Value,&endptr,0);
+        // velocity
+        else if (strcmp(Key,"velocity")==0)
+            config->velocity = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"vel_default")==0)
+            config->vel_default = strtol(Value,&endptr,0);
+        // pressure
+        else if (strcmp(Key,"pressure")==0)
+            config->pressure = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"pres_default")==0)
+            config->pres_default = strtol(Value,&endptr,0);
+        // portamento
+        else if (strcmp(Key,"portamento")==0)
+            config->portamento = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"port_default")==0)
+            config->port_default = strtol(Value,&endptr,0);
+        // sustain
+        else if (strcmp(Key,"sustain")==0)
+            config->sustain = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"sus_th")==0)
+            config->sus_th = strtol(Value,&endptr,0);
+        // modulation wheel
+        else if (strcmp(Key,"mod_wheel")==0)
+            config->mod_wheel = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"mw_default")==0)
+            config->mw_default = strtol(Value,&endptr,0);
+        // filter cutoff
+        else if (strcmp(Key,"filter")==0)
+            config->filter = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"fltr_default")==0)
+            config->fltr_default = strtol(Value,&endptr,0);
+        // foot controller
+        else if (strcmp(Key,"foot_ctrl")==0)
+            config->foot_ctrl = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"fc_default")==0)
+            config->fc_default = strtol(Value,&endptr,0);
+        // channel volume
+        else if (strcmp(Key,"ch_volume")==0)
+            config->ch_volume = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"chv_default")==0)
+            config->chv_default = strtol(Value,&endptr,0);
+        // expression controller
+        else if (strcmp(Key,"exp_ctrl")==0)
+            config->exp_ctrl = strtol(Value,&endptr,0);
+        else if (strcmp(Key,"ec_default")==0)
+            config->ec_default = strtol(Value,&endptr,0);
     }
     // Calibration
     else if (strcmp(Section,"Calibration")==0) {
         if (strcmp(Key,"note_on_threshold")==0)
-            config->note_on_th = strtol(Value);
+            config->note_on_th = strtol(Value,&endptr,0);
         else if (strcmp(Key,"note_off_threshold")==0)
-            config->note_off_th = strtol(Value);
+            config->note_off_th = strtol(Value,&endptr,0);
         else if (strcmp(Key,"breath_curve_in"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config->breath_curve_in[i] = strtof(tok);
+                if (tok!=NULL) {
+                    config->breath_curve_in[i] = strtof(tok,&endptr);
                     tok = strtok(NULL,",");
-                else
-                    break;
+                }
+                else break;
             }
         }
         else if (strcmp(Key,"breath_curve_out"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config->breath_curve_out[i] = strtol(tok);
+                if (tok!=NULL) {
+                    config->breath_curve_out[i] = strtol(tok,&endptr,0);
                     tok = strtok(NULL,",");
-                else
-                    break;
+                }
+                else break;
             }
         }
         else if (strcmp(Key,"bite_curve_in"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config->bite_curve_in[i] = strtof(tok);
+                if (tok!=NULL) {
+                    config->bite_curve_in[i] = strtof(tok,&endptr);
                     tok = strtok(NULL,",");
-                else
-                    break;
+                }
+                else break;
             }
         }
         else if (strcmp(Key,"bite_curve_out"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config->bite_curve_out[i] = strtol(tok);
+                if (tok!=NULL) {
+                    config->bite_curve_out[i] = strtol(tok,&endptr,0);
                     tok = strtok(NULL,",");
+                }
                 else
                     break;
             }
         }
         else if (strcmp(Key,"extra_ctrl_curve_in"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config.extra_ctrl_curve_in[i] = strtol(tok);
+                if (tok!=NULL) {
+                    config->extra_ctrl_curve_in[i] = strtol(tok,&endptr,0);
                     tok = strtok(NULL,",");
+                }
                 else
                     break;
             }
         }
         else if (strcmp(Key,"extra_ctrl_curve_out"))
         {
-            const char *tok = strtok(Value,",")
+            char *val;
+            strcpy(val,Value);
+            const char *tok = strtok(val,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
-                if (tok!=NULL)
-                    config.extra_ctrl_curve_out[i] = strtol(tok);
+                if (tok!=NULL) {
+                    config->extra_ctrl_curve_out[i] = strtol(tok,&endptr,0);
                     tok = strtok(NULL,",");
+                }
                 else
                     break;
             }
@@ -202,67 +314,141 @@ static int ini_callback(const char *Section, const char *Key, const char *Value,
     return 1; // always return 1 for now, not sure what errors might pop up that should return 0 to break ini read loop
 }
 
-int init_config(struct evi_config_t *config) {
+static inline void read_config_file(evi_config_t *config) {
     // Check if directory and file config exists
-    if (file_exists(file_path)) {
-        int err = ini_browse(ini_callback,config,path);
-        return err;
+    INI_CALLBACK callback_ptr;
+    callback_ptr = (INI_CALLBACK) &parse_config;
+    if (path_exists(file_path)) {
+        int err = ini_browse(callback_ptr,config,file_path);
+        if (!err) {
+            printf("Parsing config file failed. Resetting to defaults.");
+            init_default_config(config);
+            write_config_file(config);
+        }
     }
     // Use defaults if no config file
     else {
-        if (!file_exists(dir_path)) {
+        printf("Config file not found. Using defaults.");
+        if (!path_exists(dir_path)) {
             // Create directory
             lfs_mkdir(lfs,dir_path);
         }
         init_default_config(config);
         write_config_file(config);
-        return 0;
     }
 }
 
-void update_config(struct evi_config_t * config, struct evi_config_t new_config) {
+int init_config(evi_config_t *config) {
+    read_config_file(config);
+}
+
+void update_config(evi_config_t *config, evi_config_t new_config) {
     // Check which values are different, only update corresponding settings
-    // connection type
+    // connection type - check if usb connected before configuring as usb connection
+    bool usb_power = cyw43_arch_gpio_get(CYW43_WL_GPIO_VBUS_PIN);
+    if (!usb_power && strcmp(new_config.connection,"usb")) {
+        strcpy(new_config.connection,"bluetooth");
+    }
     if (config->connection!=new_config.connection) {
-        config->connection = new_config.connection;
-        ini_puts("Settings", "connection", config->connection, file_path);
+        strcpy(config->connection,new_config.connection);
+        ini_puts("Device", "connection", config->connection, file_path);
     }
-    // mono_mode
-    if (config->mono_mode!=new_config.mono_mode) {
-        config->mono_mode = new_config.mono_mode;
-        ini_puts("Settings", "mono_mode", (config->mono_mode)?"true":"false", file_path);
+    if (config->t_deglitch_ms!=new_config.t_deglitch_ms) {
+        config->t_deglitch_ms = new_config.t_deglitch_ms;
+        ini_putl("Device", "t_deglitch_ms", config->t_deglitch_ms, file_path);
     }
-    // poly_mode
-    if (config->poly_mode!=new_config.poly_mode) {
-        config->poly_mode = new_config.poly_mode;
-        ini_puts("Settings", "poly_mode", (config->(poly_mode))?"true":"false", file_path);
+    if (config->t_button_click_ms!=new_config.t_button_click_ms) {
+        config->t_button_click_ms = new_config.t_button_click_ms;
+        ini_putl("Device", "t_button_click_ms", config->t_button_click_ms, file_path);
     }
-    // breath_ctrl_fn
-    if (config->breath_ctrl_fn!=new_config.breath_ctrl_fn) {
-        config->breath_ctrl_fn = new_config.breath_ctrl_fn;
-        ini_putl("MIDIMappings", "breath_controller", config->breath_ctrl_fn, file_path);
+    if (config->group!=new_config.group) {
+        config->group = new_config.group;
+        ini_putl("MIDI", "group", config->group, file_path);
     }
-    // bite_ctrl_fn
-    if (config->bite_ctrl_fn!=new_config.bite_ctrl_fn) {
-        config->bite_ctrl_fn = new_config.bite_ctrl_fn;
-        ini_putl("MIDIMappings", "bite_controller", config->bite_ctrl_fn, file_path);
+    if (config->channel!=new_config.channel) {
+        config->channel = new_config.channel;
+        ini_putl("MIDI", "channel", config->channel, file_path);
     }
-    // extra_ctrl_fn
-    if (config->extra_ctrl_fn!=new_config.extra_ctrl_fn) {
-        config->extra_ctrl_fn = new_config.extra_ctrl_fn;
-        ini_putl("MIDIMappings", "extra_controller", config->extra_ctrl_fn, file_path);
+    if (config->program!=new_config.program) {
+        config->program = new_config.program;
+        ini_putl("MIDI", "program", config->program, file_path);
     }
-    // note_on_th
+    if (config->bank!=new_config.bank) {
+        config->bank = new_config.bank;
+        ini_putl("MIDI", "bank", config->bank, file_path);
+    }
+    // mono/poly mode
+    if (config->mono_poly_mode!=new_config.mono_poly_mode) {
+        strcpy(config->mono_poly_mode,new_config.mono_poly_mode);
+        ini_puts("MIDI", "mono_poly_mode", config->mono_poly_mode, file_path);
+    }
+    if (config->breath_ctrl!=new_config.breath_ctrl) {
+        config->breath_ctrl = new_config.breath_ctrl;
+        ini_putl("Mappings","breath_ctrl",config->breath_ctrl,file_path);
+    }
+    if (config->bc_default!=new_config.bc_default) {
+        config->bc_default = new_config.bc_default;
+        ini_putl("Mappings","bc_default",config->bc_default,file_path);
+    }
+    if (config->velocity!=new_config.velocity) {
+        config->velocity = new_config.velocity;
+        ini_putl("Mappings","velocity",config->velocity,file_path);
+    }
+    if (config->vel_default!=new_config.vel_default) {
+        config->vel_default = new_config.vel_default;
+        ini_putl("Mappings","vel_default",config->vel_default,file_path);
+    }
+    if (config->pressure!=new_config.pressure) {
+        config->pressure = new_config.pressure;
+        ini_putl("Mappings","pressure",config->pressure,file_path);
+    }
+    if (config->pres_default!=new_config.pres_default) {
+        config->pres_default = new_config.pres_default;
+        ini_putl("Mappings","pres_default",config->pres_default,file_path);
+    }
+    if (config->portamento!=new_config.portamento) {
+        config->portamento = new_config.portamento;
+        ini_putl("Mappings","portamento",config->portamento,file_path);
+    }
+    if (config->port_default!=new_config.port_default) {
+        config->port_default = new_config.port_default;
+        ini_putl("Mappings","port_default",config->port_default,file_path);
+    }
+    if (config->sustain!=new_config.sustain) {
+        config->sustain = new_config.sustain;
+        ini_putl("Mappings","sustain",config->sustain,file_path);
+    }
+    if (config->sus_th!=new_config.sus_th) {
+        config->sus_th = new_config.sus_th;
+        ini_putl("Mappings","sus_th",config->sus_th,file_path);
+    }
+    if (config->mod_wheel!=new_config.mod_wheel) {
+        config->mod_wheel = new_config.mod_wheel;
+        ini_putl("Mappings","mod_wheel",config->mod_wheel,file_path);
+    }
+    if (config->mw_default!=new_config.mw_default) {
+        config->mw_default = new_config.mw_default;
+        ini_putl("Mappings","mw_default",config->mw_default,file_path);
+    }
+    if (config->filter!=new_config.filter) {
+        config->filter = new_config.filter;
+        ini_putl("Mappings","filter",config->filter,file_path);
+    }
+    if (config->fltr_default!=new_config.fltr_default) {
+        config->fltr_default = new_config.fltr_default;
+        ini_putl("Mappings","fltr_default",config->fltr_default,file_path);
+    }
+    // note on threshold
     if (config->note_on_th!=new_config.note_on_th) {
         config->note_on_th = new_config.note_on_th;
         ini_putl("Calibration", "note_on_threshold", config->note_on_th, file_path);
     }
-    // note_off_th
+    // note off threshold
     if (config->note_off_th!=new_config.note_off_th) {
         config->note_off_th = new_config.note_off_th;
         ini_putl("Calibration", "note_off_threshold", config->note_off_th, file_path);
     }
-    // breath_curve_in
+    // breath curve inputs (x)
     bool update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->breath_curve_in[i]!=new_config.breath_curve_in[i])
@@ -274,12 +460,12 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->breath_curve_in[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%.1f",config->breath_curve_in[i]);
         }
         ini_puts("Calibration","breath_curve_in",tmp,file_path);
     }
-    // breath_curve_out
+    // breath curve outputs (y)
     update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->breath_curve_out[i]!=new_config.breath_curve_out[i])
@@ -291,12 +477,12 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->breath_curve_out[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->breath_curve_out[i]);
         }
         ini_puts("Calibration","breath_curve_out",tmp,file_path);
     }
-    // bite_curve_in
+    // bite curve inputs (x)
     update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->bite_curve_in[i]!=new_config.bite_curve_in[i])
@@ -308,12 +494,12 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->bite_curve_in[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%.1f",config->bite_curve_in[i]);
         }
         ini_puts("Calibration","bite_curve_in",tmp,file_path);
     }
-    // bite_curve_out
+    // bite curve outputs (y)
     update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->bite_curve_out[i]!=new_config.bite_curve_out[i])
@@ -325,12 +511,12 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->bite_curve_out[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->bite_curve_out[i]);
         }
         ini_puts("Calibration","bite_curve_out",tmp,file_path);
     }
-    // extra_ctrl_curve_in
+    // extra controller curve inputs (x)
     update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->extra_ctrl_curve_in[i]!=new_config.extra_ctrl_curve_in[i])
@@ -342,12 +528,12 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->extra_ctrl_curve_in[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->extra_ctrl_curve_in[i]);
         }
         ini_puts("Calibration","extra_ctrl_curve_in",tmp,file_path);
     }
-    // extra_ctrl_curve_out
+    // extra controller curve outputs (y)
     update = false;
     for (int i=0; i < CAL_CURVE_SIZE; i++) {
         if (config->extra_ctrl_curve_out[i]!=new_config.extra_ctrl_curve_out[i])
@@ -359,63 +545,85 @@ void update_config(struct evi_config_t * config, struct evi_config_t new_config)
     if (update) {
         char tmp[128];
         int offset = snprintf(tmp,sizeof(tmp),"%d",config->extra_ctrl_curve_out[0]);
-        for (i=1;i<CAL_CURVE_SIZE;i++) {
+        for (int i=1;i<CAL_CURVE_SIZE;i++) {
             offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->extra_ctrl_curve_out[i]);
         }
         ini_puts("Calibration","extra_ctrl_curve_out",tmp,file_path);
     }
 }
 
-void write_config_file(struct evi_config_t * config) {
+void write_config_file(evi_config_t *config) {
     /* For writing entire file at once */
-    ini_puts("Settings", "connection", config->connection, file_path);
-    ini_puts("Settings", "mono_mode", (config->mono_mode)?"true":"false", file_path);
-    ini_puts("Settings", "poly_mode", (config->(poly_mode))?"true":"false", file_path);
-    ini_putl("MIDIMappings", "breath_controller", config->breath_ctrl_fn, file_path);
-    ini_putl("MIDIMappings", "bite_controller", config->bite_ctrl_fn, file_path);
-    ini_putl("MIDIMappings", "extra_controller", config->extra_ctrl_fn, file_path);
+    ini_puts("Device", "connection", config->connection, file_path);
+    ini_putl("Device", "t_deglitch_ms", config->t_deglitch_ms, file_path);
+    ini_putl("Device", "t_button_click_ms", config->t_button_click_ms, file_path);
+    ini_putl("MIDI", "group", config->group, file_path);
+    ini_putl("MIDI", "channel", config->channel, file_path);
+    ini_putl("MIDI", "program", config->program, file_path);
+    ini_putl("MIDI", "bank", config->bank, file_path);
+    ini_puts("MIDI", "mono_poly_mode", config->mono_poly_mode, file_path);
+    ini_putl("Mappings", "breath_ctrl", config->breath_ctrl, file_path);
+    ini_putl("Mappings", "bc_default", config->bc_default, file_path);
+    ini_putl("Mappings", "velocity", config->velocity, file_path);
+    ini_putl("Mappings", "vel_default", config->vel_default, file_path);
+    ini_putl("Mappings", "pressure", config->pressure, file_path);
+    ini_putl("Mappings", "pres_default", config->pres_default, file_path);
+    ini_putl("Mappings", "portamento", config->portamento, file_path);
+    ini_putl("Mappings", "port_default", config->port_default, file_path);
+    ini_putl("Mappings", "sustain", config->sustain, file_path);
+    ini_putl("Mappings", "sus_th", config->sus_th, file_path);
+    ini_putl("Mappings", "mod_wheel", config->mod_wheel, file_path);
+    ini_putl("Mappings", "mw_default", config->mw_default, file_path);
+    ini_putl("Mappings", "filter", config->filter, file_path);
+    ini_putl("Mappings", "fltr_default", config->fltr_default, file_path);
+    ini_putl("Mappings", "foot_ctrl", config->foot_ctrl, file_path);
+    ini_putl("Mappings", "fc_default", config->fc_default, file_path);
+    ini_putl("Mappings", "ch_volume", config->ch_volume, file_path);
+    ini_putl("Mappings", "chv_default", config->chv_default, file_path);
+    ini_putl("Mappings", "exp_ctrl", config->exp_ctrl, file_path);
+    ini_putl("Mappings", "ec_default", config->ec_default, file_path);
     ini_putl("Calibration", "note_on_threshold", config->note_on_th, file_path);
     ini_putl("Calibration", "note_off_threshold", config->note_off_th, file_path);
     // calibration curves
     // breath curve in
     char tmp[128];
     int offset = snprintf(tmp,sizeof(tmp),"%d",config->breath_curve_in[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%.1f",config->breath_curve_in[i]);
     }
     ini_puts("Calibration","breath_curve_in",tmp,file_path);
     // breath curve out
     tmp[0]='\0';
     offset = snprintf(tmp,sizeof(tmp),"%d",config->breath_curve_out[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->breath_curve_out[i]);
     }
     ini_puts("Calibration","breath_curve_out",tmp,file_path);
     // bite curve in
     tmp[0]='\0';
     offset = snprintf(tmp,sizeof(tmp),"%d",config->bite_curve_in[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%.1f",config->bite_curve_in[i]);
     }
     ini_puts("Calibration","bite_curve_in",tmp,file_path);
     // bite curve out
     tmp[0]='\0';
     offset = snprintf(tmp,sizeof(tmp),"%d",config->bite_curve_out[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->bite_curve_out[i]);
     }
     ini_puts("Calibration","bite_curve_out",tmp,file_path);
     // extra ctrl curve in
     tmp[0]='\0';
     offset = snprintf(tmp,sizeof(tmp),"%d",config->extra_ctrl_curve_in[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->extra_ctrl_curve_in[i]);
     }
     ini_puts("Calibration","extra_ctrl_curve_in",tmp,file_path);
     // extra ctrl curve out
     tmp[0]='\0';
     offset = snprintf(tmp,sizeof(tmp),"%d",config->extra_ctrl_curve_out[0]);
-    for (i=1;i<CAL_CURVE_SIZE;i++) {
+    for (int i=1;i<CAL_CURVE_SIZE;i++) {
         offset += snprintf(tmp + offset,sizeof(tmp)-offset,",%d",config->extra_ctrl_curve_out[i]);
     }
     ini_puts("Calibration","extra_ctrl_curve_out",tmp,file_path);

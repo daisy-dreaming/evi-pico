@@ -31,56 +31,59 @@
 #include "bsp/board_api.h"
 #include "tusb.h"
 #include "class/midi/midi2_device.h"
+#include "config.h"
+#include "inputs.h"
 
 #ifndef ITF_NUM_MIDI2
 #define ITF_NUM_MIDI2 3
 #endif
 
-// MIDI 2.0 message sending functions
-void send_note_on(uint8_t grp, uint8_t ch, uint8_t note, uint16_t vel16);
-void send_note_off(uint8_t grp, uint8_t ch, uint8_t note, uint16_t vel16);
-void send_cc(uint8_t grp, uint8_t ch, uint8_t cc, uint32_t val32);
-void send_program_change(uint8_t grp, uint8_t ch, uint8_t program, bool with_bank, uint8_t bank_msb, uint8_t bank_lsb);
-void send_pitch_bend(uint8_t grp, uint8_t ch, uint32_t pb32);
-void send_channel_pressure(uint8_t grp, uint8_t ch, uint32_t val32);
-void send_poly_pressure(uint8_t grp, uint8_t ch, uint8_t note, uint32_t val32);
+typedef struct midi_ctrl_mapping_t {
+    uint8_t breath_ctrl;
+    // uint8_t velocity; // will always be set by breath controller initial val
+    uint8_t pressure;
+    uint8_t portamento;
+    uint8_t sustain;
+    uint8_t mod_wheel;
+    uint8_t filter;
+    uint8_t foot_ctrl;
+    uint8_t ch_volume;
+    uint8_t exp_ctrl;
+} midi_ctrl_mapping_t;
 
-//--------------------------------------------------------------------+
-// Note Data
-//--------------------------------------------------------------------+
+// State struct type to store most recent midi event and expression data
+typedef struct MIDIState{
+    // always in use
+    bool     note_on;   // note on/off
+    uint8_t  pitch;     // MIDI pitch (0-127, 0=rest)
+    uint16_t velocity;  // 16-bit velocity (MIDI 2.0)
+    uint32_t pitch_bend;// 32-bits pitch-bend + vibrato
+    // typically used additional controllers
+    uint32_t pressure;  // 32-bits pressure/aftertouch
+    uint32_t portamento;// 32-bits portamento (time)
+    uint32_t mod_wheel; // 32-bits modulation wheel
+    // all the rest
+    uint32_t breath_ctrl;// 32-bits breath controller
+    bool sustain;       // sustain save as bool and translate to 0xFFFF/0x0000 when sending
+    uint32_t filter;    // 32-bits filter cutoff
+    uint32_t foot_ctrl; // 32-bits foot controller
+    uint32_t ch_volume; // 32-bits channel volume
+    uint32_t exp_ctrl;  // 32-bits expression controller
+} midi_state_t;
 
-// Extended note event with MIDI 2.0 expression data
-typedef struct midi2_note_t{
-    uint8_t  pitch;       // MIDI pitch (0-127, 0=rest)
-    uint16_t velocity;    // 16-bit velocity (MIDI 2.0)
-    uint32_t pressure;    // 32-bit aftertouch (0 = none)
-    uint32_t pitch_bend;  // 32-bit pitch bend (0 = none, for vibrato/ornaments)
-    uint32_t timestamp;   // Duration in ms
-};
+extern midi_ctrl_mapping_t *midi_config;
+extern midi_state_t *midi_state;
 
-typedef struct midi_state_t {
-    struct midi2_note_t note;
-    bool     note_on;
-    uint8_t  breath_ctrl_fn;
-    uint8_t  bite_ctrl_fn;
-    uint8_t  extra_ctrl_fn;
-    uint32_t breath_ctrl_val;
-    uint32_t bite_ctrl_val;
-    uint32_t extra_ctrl_val;
-};
+// make private/static since not used outside midi_process
+// // MIDI 2.0 message sending functions
+// void send_note_on(uint8_t grp, uint8_t ch, uint8_t note, uint16_t vel16);
+// void send_note_off(uint8_t grp, uint8_t ch, uint8_t note, uint16_t vel16);
+// void send_cc(uint8_t grp, uint8_t ch, uint8_t cc, uint32_t val32);
+// void send_program_change(uint8_t grp, uint8_t ch, uint8_t program, bool with_bank, uint8_t bank_msb, uint8_t bank_lsb);
+// void send_pitch_bend(uint8_t grp, uint8_t ch, uint32_t pb32);
+// void send_channel_pressure(uint8_t grp, uint8_t ch, uint32_t val32);
+// void send_poly_pressure(uint8_t grp, uint8_t ch, uint8_t note, uint32_t val32);
 
-// 16-bit velocity (MIDI 2.0): values that have NO 7-bit equivalent.
-// MIDI 1.0 can only express 128 levels (0x0000, 0x0200, 0x0400 ... 0xFE00).
-// These use the full 16-bit range to prove genuine MIDI 2.0 resolution.
-#define V_PPP   0x0A3D   //  2621 - between MIDI1 vel 5 and 6
-#define V_PP    0x1C71   //  7281 - between MIDI1 vel 14 and 15
-#define V_P     0x3219   // 12825 - between MIDI1 vel 24 and 25
-#define V_MP    0x4F5C   // 20316 - between MIDI1 vel 39 and 40
-#define V_MF    0x6E93   // 28307 - between MIDI1 vel 55 and 56
-#define V_F     0x8DA5   // 36261 - between MIDI1 vel 70 and 71
-#define V_FF    0xAC37   // 44087 - between MIDI1 vel 85 and 86
-#define V_FFF   0xDEB8   // 57016 - between MIDI1 vel 111 and 112
-
-void midi_process(struct midi_state_t midi_in, struct midi_state_t * midi_state);
+void midi_process(midi_input_event_t input);
 
 #endif // USB_MIDI2_H

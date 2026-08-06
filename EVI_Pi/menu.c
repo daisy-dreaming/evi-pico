@@ -1448,8 +1448,8 @@ static inline void config_log(uint64_t menu_select) {
         menu_pop();
         return;
     }
-    if (midi_state_change) {
-        print_midi_state();
+    else {
+        print_config();
     }
 }
 
@@ -1756,10 +1756,16 @@ static inline void save_config_menu(uint64_t menu_select) {
 static inline void logging_menu(uint64_t menu_select) {
     menu_entry_t entry;
     switch (menu_select) {
-        case MIDI_LOG_ENTRY:
-            entry.menu_id = MIDI_LOG_ENTRY;
-            entry.param = MIDI_LOG_ENTRY;
-            entry.data = (menu_fn)&midi_log;
+        case MIDI_STATE_LOG:
+            entry.menu_id = MIDI_STATE_LOG;
+            entry.param = MIDI_STATE_LOG;
+            entry.data = (menu_fn)&midi_state_log;
+            menu_push(entry);
+            break;
+        case CONFIG_LOG:
+            entry.menu_id = CONFIG_LOG;
+            entry.param = CONFIG_LOG;
+            entry.data = (menu_fn)&config_log;
             menu_push(entry);
             break;
         case EXIT:

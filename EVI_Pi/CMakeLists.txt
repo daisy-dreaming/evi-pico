@@ -46,6 +46,7 @@ if (TARGET tinyusb_device)
         menu.c
         usb_midi2.c
         inputs.c
+        outputs.c
     )
 
     pico_set_program_name(EVI_Pi "EVI_Pi")
@@ -70,19 +71,21 @@ if (TARGET tinyusb_device)
         hardware_pio
         hardware_adc
         hardware_i2c
-        hardware_structs
         hardware_sync
-        tinyusb_device
         tinyusb_board
+        tinyusb_device
     )
     # Add the standard include files to the build
     target_include_directories(
         EVI_Pi PRIVATE ${CMAKE_CURRENT_LIST_DIR}
     )
-
+    target_compile_definitions(EVI_Pi PRIVATE
+        LFS_THREADSAFE=1
+        LFS_NO_DEBUG=1
+    )
     pico_add_extra_outputs(EVI_Pi)
-
 elseif(PICO_ON_DEVICE)
     message(warning "Skipping because TinyUSB submodule is not initialized in the SDK")
 endif()
 
+string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,--print-memory-usage")

@@ -31,6 +31,7 @@
 
 // private/static constants
 
+
 //--------------------------------------------------------------------+
 // MIDI 2.0 UMP Message Type Constants (M2-104-UM, Section 4)
 //--------------------------------------------------------------------+
@@ -442,6 +443,15 @@ void tud_midi2_rx_cb(uint8_t itf) {
     }
 }
 
+// Reset midi state and re-send setup when host switches alt setting or
+// renegotiates the UMP Stream protocol.
+void tud_midi2_set_itf_cb(uint8_t itf, uint8_t alt) {
+    (void)itf;
+    printf("[ALT] Host selected alt=%u\r\n", (unsigned)alt);
+    // resend setup/initialization
+    init_midi();
+}
+
 // static inline uint32_t cents_to_pitch_bend(int16_t cents) {
 //     if (cents == 0) return 0x80000000;
 //     // Scale: 200 cents = full range (0x7FFFFFFF deviation from center)
@@ -469,75 +479,61 @@ typedef enum {
     MIDI_POLY_ON  = 0x7F    // Poly Mode On
 } midi_ctrlr_num_n;
 
-
+char note_names[128][8] = {
+    "C-1",  "C#-1", "D-1",  "D#-1", "E-1",  "F-1",  "F#-1", "G-1",
+    "G#-1", "A-1",  "A#-1", "B-1",  "C0",   "C#0",  "D0",   "D#0",
+    "E0",   "F0",   "F#0",  "G0",   "G#0",  "A0",   "A#0",  "B0",
+    "C1",   "C#1",  "D1",   "D#1",  "E1",   "F1",   "F#1",  "G1",
+    "G#1",  "A1",   "A#1",  "B1",   "C2",   "C#2",  "D2",   "D#2",
+    "E2",   "F2",   "F#2",  "G2",   "G#2",  "A2",   "A#2",  "B2",
+    "C3",   "C#3",  "D3",   "D#3",  "E3",   "F3",   "F#3",  "G3",
+    "G#3",  "A3",   "A#3",  "B3",   "C4",   "C#4",  "D4",   "D#4",
+    "E4",   "F4",   "F#4",  "G4",   "G#4",  "A4",   "A#4",  "B4",
+    "C5",   "C#5",  "D5",   "D#5", "E5",    "F5",   "F#5",  "G5",
+    "G#5",  "A5",   "A#5",  "B5",   "C6",   "C#6",  "D6",   "D#6",
+    "E6",   "F6",   "F#6",  "G6",   "G#6",  "A6",   "A#6",  "B6",
+    "C7",   "C#7",  "D7",   "D#7",  "E7",   "F7",   "F#7",  "G7",
+    "G#7",  "A7",   "A#7",  "B7",   "C8",   "C#8",  "D8",   "D#8",
+    "E8",   "F8",   "F#8",  "G8",   "G#8",  "A8",   "A#8",  "B8",
+    "C9",   "C#9",  "D9",   "D#9",  "E9",   "F9",   "F#9",  "G9"
+};
 
 midi_state_t *midi_state;
 
-static inline void init_midi(void) {
-    // initialize state
-    midi_state->note_on = false;
-    midi_state->pitch = 0;
-    midi_state->velocity = 0;
-    midi_state->pitch_bend = 0x80000000; // center
-    if (evi_config->pressure==CONST) {
-        midi_state->pressure = evi_config->pres_default;
-    }
-    else {
-        midi_state->pressure = 0;
-    }
-    if (evi_config->portamento==CONST) {
-        midi_state->portamento = evi_config->port_default;
-    }
-    else {
-        midi_state->portamento = 0;
-    }
-    if (evi_config->mod_wheel==CONST) {
-        midi_state->mod_wheel = evi_config->mw_default;
-    }
-    else {
-        midi_state->mod_wheel = 0;
-    }
-    if (evi_config->breath_ctrl==CONST) {
-        midi_state->breath_ctrl = evi_config->bc_default;
-    }
-    else {
-        midi_state->breath_ctrl = 0;
-    }
-    midi_state->sustain = 0;
-    if (evi_config->filter==CONST) {
-        midi_state->filter = evi_config->fltr_default;
-    }
-    else {
-        midi_state->filter = 0;
-    }
-    if (evi_config->foot_ctrl==CONST) {
-        midi_state->foot_ctrl = evi_config->fc_default;
-    }
-    else {
-        midi_state->foot_ctrl = 0;
-    }
-    if (evi_config->ch_volume==CONST) {
-        midi_state->ch_volume = evi_config->chv_default;
-    }
-    else {
-        midi_state->ch_volume = 0;
-    }
-    if (evi_config->exp_ctrl==CONST) {
-        midi_state->exp_ctrl = evi_config->ec_default;
-    }
-    else {
-        midi_state->exp_ctrl = 0;
-    }
+static inline midi_state_t get_default_midi_state() {
+    return (midi_state_t) {
+        .note_on = false,
+        .pitch = 0,
+        .velocity = 0,
+        .pitch_bend = 0x80000000, // center
+        .pressure = (evi_config->pressure == CONST) ? evi_config->pres_default : 0,
+        .portamento = (evi_config->portamento == CONST) ? evi_config->port_default : 0,
+        .mod_wheel = (evi_config->mod_wheel == CONST) ? evi_config->mw_default : 0,
+        .breath_ctrl =  (evi_config->breath_ctrl == CONST) ? evi_config->bc_default : 0,
+        .sustain = 0,
+        .filter = (evi_config->filter == CONST) ? evi_config->fltr_default : 0,
+        .foot_ctrl = (evi_config->foot_ctrl == CONST) ? evi_config->fc_default : 0,
+        .ch_volume = (evi_config->ch_volume == CONST) ? evi_config->chv_default : 0,
+        .exp_ctrl = (evi_config->exp_ctrl == CONST) ? evi_config->ec_default : 0
+    };
+}
 
-    // JR Timestamp is UMP-only (Utility MT 0x0); skipped on Alt 0 transport.
-    if (tud_midi2_alt_setting() == 1) {
-        ump_jr_timestamp(0x0001);
-    }
+void init_midi(void) {
+    // Get config vals
     uint8_t group = evi_config->group;
     uint8_t channel = evi_config->channel;
     uint8_t program = evi_config->program;
     uint8_t bank_msb = (evi_config->bank & 0xFF00) >> 8;
     uint8_t bank_lsb = evi_config->bank & 0xFF;
+    // initialize/reset state
+    midi_state_t default_state = get_default_midi_state();
+    memcpy(midi_state, &default_state, sizeof(midi_state_t));
+
+    // JR Timestamp is UMP-only (Utility MT 0x0); skipped on Alt 0 transport.
+    if (tud_midi2_alt_setting() == 1) {
+        uint32_t now = time_us_32();
+        ump_jr_timestamp((uint16_t)(now >> 5)); // shift to be in line with 32us resolution of midi2 spec
+    }
     // send relevant config info
     send_program_change(group, channel, program, true, bank_msb, bank_lsb);
     send_pitch_bend(group, channel, midi_state->pitch_bend); // Center
@@ -557,8 +553,7 @@ static inline void init_midi(void) {
 
     // Per-Note Management is MIDI 2.0 exclusive (MT 0x4 status 0xF).
     // Skipped when the active path falls back to MIDI 1.0 in any form.
-    if (tud_midi2_alt_setting() == 1 &&
-        tud_midi2_protocol() == MIDI_PROTOCOL_MIDI2) {
+    if (tud_midi2_alt_setting() == 1 && tud_midi2_protocol() == MIDI_PROTOCOL_MIDI2) {
         ump_per_note_mgmt(group, channel, midi_state->pitch, false, true);
     }
 }
@@ -780,70 +775,86 @@ static inline midi_state_t input2midi(midi_input_event_t input) {
 }
 
 void midi_process(midi_input_event_t input) {
-    // The MIDI interface always creates input and output port/jack descriptors
-    // regardless of these being used or not. Therefore incoming traffic should be read
-    // (possibly just discarded) to avoid the sender blocking in IO
-    
-    // clear rx fifo
-    tud_midi2_rx_cb(ITF_NUM_MIDI2);
-    midi_state_t input_midi = input2midi(input);
-    uint8_t group = evi_config->group;
-    uint8_t channel = evi_config->channel;
-    // note-on
-    if ((input_midi.note_on && !midi_state->note_on)) {
-        send_note_on(group,channel,input_midi.pitch,input_midi.velocity);
-    }
-    else if (input_midi.note_on && midi_state->note_on) {
-        if (input_midi.pitch != midi_state->pitch) {
-            if (!input_midi.sustain) {
-                send_note_off(group,channel,midi_state->pitch,midi_state->velocity);
-            }
+    // safeguard - check that midi2 endpoint is connected
+    if (tud_midi2_mounted()) {
+        uint8_t group = evi_config->group;
+        uint8_t channel = evi_config->channel;
+        // clear rx fifo
+        tud_midi2_rx_cb(ITF_NUM_MIDI2);
+        // convert inputs
+        midi_state_t input_midi = input2midi(input);
+        midi_state_change = false;
+        // note-on
+        if ((input_midi.note_on && !midi_state->note_on)) {
             send_note_on(group,channel,input_midi.pitch,input_midi.velocity);
+            midi_state_change = true;
         }
+        else if (input_midi.note_on && midi_state->note_on) {
+            if (input_midi.pitch != midi_state->pitch) {
+                int mono_poly = (strcmp(evi_config->mono_poly_mode,"mono")==0) ? 0 : 1;
+                if (!input_midi.sustain || (mono_poly == 0)) {
+                    send_note_off(group,channel,midi_state->pitch,midi_state->velocity);
+                    midi_state_change = true;
+                }
+                send_note_on(group,channel,input_midi.pitch,input_midi.velocity);
+                midi_state_change = true;
+            }
+        }
+        else if (!input_midi.note_on && midi_state->note_on) {
+            send_note_off(group,channel,midi_state->pitch,midi_state->velocity);
+            midi_state_change = true;
+        }
+        // pitch bend
+        if (input_midi.pitch_bend != midi_state->pitch_bend) {
+            send_pitch_bend(group,channel,input_midi.pitch_bend);
+            midi_state_change = true;
+        }
+        // pressure
+        if (evi_config->pressure && input_midi.pressure != midi_state->pressure) {
+            send_channel_pressure(group,channel,input_midi.pressure);
+            midi_state_change = true;
+        }
+        // portamento
+        if (evi_config->portamento && input_midi.portamento != midi_state->portamento) {
+            send_cc(group,channel,MIDI_PORTAMENTO,input_midi.portamento);
+            midi_state_change = true;
+        }
+        // modulation wheel
+        if (evi_config->mod_wheel && input_midi.mod_wheel != midi_state->mod_wheel) {
+            send_cc(group,channel,MIDI_MOD_WHEEL,input_midi.mod_wheel);
+            midi_state_change = true;
+        }
+        // breath controller
+        if (evi_config->breath_ctrl && input_midi.breath_ctrl != midi_state->breath_ctrl) {
+            send_cc(group,channel,MIDI_BREATH_CTRL,input_midi.breath_ctrl);
+            midi_state_change = true;
+        }
+        // sustain
+        if (evi_config->breath_ctrl && input_midi.sustain != midi_state->sustain) {
+            send_cc(group,channel,MIDI_SUSTAIN_PEDAL,input_midi.sustain);
+            midi_state_change = true;
+        }
+        // filter cutoff
+        if (evi_config->filter && input_midi.filter != midi_state->filter) {
+            send_cc(group,channel,MIDI_SOUND_CTRL_5,input_midi.filter);
+            midi_state_change = true;
+        }
+        // foot controller
+        if (evi_config->foot_ctrl && input_midi.foot_ctrl != midi_state->foot_ctrl) {
+            send_cc(group,channel,MIDI_FOOT_CTRL,input_midi.foot_ctrl);
+            midi_state_change = true;
+        }
+        // channel volume
+        if (evi_config->ch_volume && input_midi.ch_volume != midi_state->ch_volume) {
+            send_cc(group,channel,MIDI_CH_VOLUME,input_midi.ch_volume);
+            midi_state_change = true;
+        }
+        // expression controller
+        if (evi_config->exp_ctrl && input_midi.exp_ctrl != midi_state->exp_ctrl) {
+            send_cc(group,channel,MIDI_EXP_CTRL,input_midi.exp_ctrl);
+            midi_state_change = true;
+        }
+        // Update the midi state
+        memcpy(midi_state,&input_midi,sizeof(midi_state_t));
     }
-    else if (!input_midi.note_on && midi_state->note_on) {
-        send_note_off(group,channel,midi_state->pitch,midi_state->velocity);
-    }
-    // pitch bend
-    if (input_midi.pitch_bend != midi_state->pitch_bend) {
-        send_pitch_bend(group,channel,input_midi.pitch_bend);
-    }
-    // pressure
-    if (evi_config->pressure && input_midi.pressure != midi_state->pressure) {
-        send_channel_pressure(group,channel,input_midi.pressure);
-    }
-    // portamento
-    if (evi_config->portamento && input_midi.portamento != midi_state->portamento) {
-        send_cc(group,channel,MIDI_PORTAMENTO,input_midi.portamento);
-    }
-    // modulation wheel
-    if (evi_config->mod_wheel && input_midi.mod_wheel != midi_state->mod_wheel) {
-        send_cc(group,channel,MIDI_MOD_WHEEL,input_midi.mod_wheel);
-    }
-    // breath controller
-    if (evi_config->breath_ctrl && input_midi.breath_ctrl != midi_state->breath_ctrl) {
-        send_cc(group,channel,MIDI_BREATH_CTRL,input_midi.breath_ctrl);
-    }
-    // sustain
-    if (evi_config->breath_ctrl && input_midi.sustain != midi_state->sustain) {
-        send_cc(group,channel,MIDI_SUSTAIN_PEDAL,input_midi.sustain);
-    }
-    // filter cutoff
-    if (evi_config->filter && input_midi.filter != midi_state->filter) {
-        send_cc(group,channel,MIDI_SOUND_CTRL_5,input_midi.filter);
-    }
-    // foot controller
-    if (evi_config->foot_ctrl && input_midi.foot_ctrl != midi_state->foot_ctrl) {
-        send_cc(group,channel,MIDI_FOOT_CTRL,input_midi.foot_ctrl);
-    }
-    // channel volume
-    if (evi_config->ch_volume && input_midi.ch_volume != midi_state->ch_volume) {
-        send_cc(group,channel,MIDI_CH_VOLUME,input_midi.ch_volume);
-    }
-    // expression controller
-    if (evi_config->exp_ctrl && input_midi.exp_ctrl != midi_state->exp_ctrl) {
-        send_cc(group,channel,MIDI_EXP_CTRL,input_midi.exp_ctrl);
-    }
-    // Update the midi state
-    memcpy(midi_state,&input_midi,sizeof(midi_state_t));
 }

@@ -3,7 +3,7 @@
 #define STACK_DEPTH 64
 #define USB_INTERFACE 1
 #define LCD_INTERFACE 0
-#define USB_BUFFER_SIZE 512
+#define USB_BUFFER_SIZE 64
 #define CAL_CURVE_RES 16
 
 enum menu_id_n {
@@ -62,8 +62,15 @@ enum menu_id_n {
     SAVE_CONFIG_ENTRY,
     SAVE_CONFIG_MENU_END,
 
-    MAIN_MENU_END = 0x600,
-    SAVE_VALUE = 0x700,
+    LOGGING_MENU = 0x600,
+    MIDI_STATE_LOG,
+    CONFIG_LOG,
+    LOGGING_MENU_END,
+
+    MAIN_MENU_END = 0x700,
+
+    SAVE_VALUE = 0x800,
+    RESET_VALUE,
     EXIT = 0xFFFF
 };
 
@@ -92,6 +99,7 @@ typedef struct MenuStack {
 menu_stack_t menu;
 // int menu_state;
 bool update_display = false;
+bool menu_active = false;
 evi_config_t config_buffer;
 
 static inline void menu_push(menu_entry_t entry) {
@@ -151,17 +159,10 @@ static inline void update_menu_id(uint16_t val) {
 
 static inline void usb_read_line(char *buffer) {
     // init buffer as empty string as safe guard
-    int i=0;
     buffer[0] = '\0';
-    char c = getchar_timeout_us(0);
-    while (c!=PICO_ERROR_TIMEOUT) {
-        if (c=='\n' || c=='\r' || i==(USB_BUFFER_SIZE-1)) {
-            buffer[i]='\0';
-            break;
-        }
-        else {
-            buffer[i++] = c;
-        }
+    if (tud_cdc_available()) {
+        uint32_t count = tud_cdc_read(buffer,sizeof(buffer));
+        buffer[count] = '\0'; // null terminate the string
     }
 }
 static inline bool is_entry(uint16_t menu_id) {
@@ -184,6 +185,10 @@ static inline int is_curve_entry(uint16_t menu_id) {
         return 0;
     }
 }
+static inline bool is_log(uint16_t menu_id) {
+    return ((menu_id > LOGGING_MENU) && (menu_id < LOGGING_MENU_END));
+}
+
 static inline bool is_menu(uint16_t menu_id) {
     return ((menu_id==MAIN_MENU) || (menu_id==DEVICE_MENU) || (menu_id==MIDI_MENU) || (menu_id==MAPPINGS_MENU) || (menu_id==CALIBRATION_MENU) || is_curve_menu(menu_id) || (menu_id==SAVE_CONFIG_MENU) || (menu_id==SAVE_VALUE));
 }
@@ -191,91 +196,110 @@ static inline void next_item(void) {
     int base;
     int current_menu = get_menu_id();
     int current_item = get_item();
-    if (current_menu == MAIN_MENU) {
-        if ((current_item + 0x100) == MAIN_MENU_END) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MAIN_MENU + 0x100);
-        }
-        else {
-            update_item(current_item + 0x100);
-        }
-    }
-    else if (current_menu == DEVICE_MENU) {
-        if ((current_item + 1) == DEVICE_MENU_END) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(DEVICE_MENU + 1);
-        }
-        else {
-            update_item(current_item + 1);
-        }
-    }
-    else if (current_menu == MIDI_MENU) {
-        if ((current_item + 1) == MIDI_MENU_END) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MIDI_MENU + 1);
-        }
-        else {
-            update_item(current_item + 1);
-        }
-    }
-    else if (current_menu == MAPPINGS_MENU) {
-        if ((current_item + 1) == MAPPINGS_MENU_END) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MAPPINGS_MENU + 1);
-        }
-        else {
-            update_item(current_item + 1);
-        }
-    }
-    else if (current_menu == CALIBRATION_MENU) {
-        if ((current_item + 0x10) == CALIBRATION_MENU_END) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(CALIBRATION_MENU + 0x10);
-        }
-        else {
-            update_item(current_item + 0x10);
-        }
-    }
-    else if (base = is_curve_menu(current_menu)) {
-        if ((current_item + 2) == (base + 1 + 2*CAL_CURVE_SIZE)) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(base + 1);
-        }
-        else {
-            update_item(current_item + 2);
-        }
-    }
-    else if (current_menu == SAVE_CONFIG_MENU) {
-        if (current_item == SAVE_CONFIG_ENTRY) {
-            update_item(EXIT);
-        }
-        else if (current_item==EXIT){
-            update_item(RESET_ENTRY);
-        }
-        else {
-            current_item++;
-            update_item(current_item);
-        }
-    }
-    else if (current_menu == SAVE_VALUE) {
-        if (current_item == SAVE_VALUE) {
-            update_item(SAVE_VALUE + 1);
-        }
-        else {
-            update_item(SAVE_VALUE);
-        }
+    switch (current_menu) {
+        case MAIN_MENU:
+            if ((current_item + 0x100) == MAIN_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MAIN_MENU + 0x100);
+            }
+            else {
+                update_item(current_item + 0x100);
+            }
+            break;
+    
+        case DEVICE_MENU: 
+            if ((current_item + 1) == DEVICE_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(DEVICE_MENU + 1);
+            }
+            else {
+                update_item(current_item + 1);
+            }
+            break;
+        case MIDI_MENU:
+            if ((current_item + 1) == MIDI_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MIDI_MENU + 1);
+            }
+            else {
+                update_item(current_item + 1);
+            }
+            break;
+        case MAPPINGS_MENU:
+            if ((current_item + 1) == MAPPINGS_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MAPPINGS_MENU + 1);
+            }
+            else {
+                update_item(current_item + 1);
+            }
+            break;
+        case CALIBRATION_MENU:
+            if ((current_item + 0x10) == CALIBRATION_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(CALIBRATION_MENU + 0x10);
+            }
+            else {
+                update_item(current_item + 0x10);
+            }
+            break;
+        case SAVE_CONFIG_MENU:
+            if (current_item == SAVE_CONFIG_ENTRY) {
+                update_item(EXIT);
+            }
+            else if (current_item==EXIT){
+                update_item(RESET_ENTRY);
+            }
+            else {
+                current_item++;
+                update_item(current_item);
+            }
+            break;
+        case LOGGING_MENU:
+            if ((current_item + 1) == LOGGING_MENU_END) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(LOGGING_MENU + 1);
+            }
+            else {
+                update_item(current_item + 1);
+            }
+            break;
+        case SAVE_VALUE:
+            if (current_item == RESET_VALUE) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(SAVE_VALUE);
+            }
+            else {
+                update_item(current_item + 1);
+            }
+            break;
+        default:
+            if (base = is_curve_menu(current_menu)) {
+                if ((current_item + 2) == (base + 1 + 2*CAL_CURVE_SIZE)) {
+                    update_item(EXIT);
+                }
+                else if (current_item == EXIT) {
+                    update_item(base + 1);
+                }
+                else {
+                    update_item(current_item + 2);
+                }
+            }
+            break;
     }
 }
 
@@ -283,91 +307,107 @@ static inline void prev_item(void) {
     int base;
     int current_menu = get_menu_id();
     int current_item = get_item();
-    if (current_menu == MAIN_MENU) {
-        if ((current_item - 0x100) == MAIN_MENU) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MAIN_MENU_END - 0x100);
-        }
-        else {
-            update_item(current_item - 0x100);
-        }
-    }
-    else if (current_menu == DEVICE_MENU) {
-        if ((current_item - 1) == DEVICE_MENU) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(DEVICE_MENU_END - 1);
-        }
-        else {
-            update_item(current_item - 1);
-        }
-    }
-    else if (current_menu == MIDI_MENU) {
-        if ((current_item - 1) == MIDI_MENU) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MIDI_MENU_END - 1);
-        }
-        else {
-            update_item(current_item - 1);
-        }
-    }
-    else if (current_menu == MAPPINGS_MENU) {
-        if ((current_item - 1) == MAPPINGS_MENU) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(MAPPINGS_MENU_END - 1);
-        }
-        else {
-            update_item(current_item - 1);
-        }
-    }
-    else if (current_menu == CALIBRATION_MENU) {
-        if ((current_item - 0x10) == CALIBRATION_MENU) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(CALIBRATION_MENU_END - 0x10);
-        }
-        else {
-            update_item(current_item - 0x10);
-        }
-    }
-    else if (base = is_curve_menu(current_menu)) {
-        if (current_item == base + 1) {
-            update_item(EXIT);
-        }
-        else if (current_item == EXIT) {
-            update_item(base - 1 + 2*CAL_CURVE_SIZE);
-        }
-        else {
-            update_item(current_item - 2);
-        }
-    }
-    else if (current_menu == SAVE_CONFIG_MENU) {
-        if (current_item == EXIT) {
-            update_item(SAVE_CONFIG_ENTRY);
-        }
-        else if (current_item == RESET_ENTRY){
-            update_item(EXIT);
-        }
-        else {
-            current_item--;
-            update_item(current_item);
-        }
-    }
-    else if (current_menu == SAVE_VALUE) {
-        if (current_item == SAVE_VALUE) {
-            update_item(SAVE_VALUE + 1);
-        }
-        else {
-            update_item(SAVE_VALUE);
-        }
+    switch (current_menu) {
+        case MAIN_MENU:
+            if ((current_item - 0x100) == MAIN_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MAIN_MENU_END - 0x100);
+            }
+            else {
+                update_item(current_item - 0x100);
+            }
+            break;
+        case DEVICE_MENU:
+            if ((current_item - 1) == DEVICE_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(DEVICE_MENU_END - 1);
+            }
+            else {
+                update_item(current_item - 1);
+            }
+            break;
+        case MIDI_MENU:
+            if ((current_item - 1) == MIDI_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MIDI_MENU_END - 1);
+            }
+            else {
+                update_item(current_item - 1);
+            }
+            break;
+        case MAPPINGS_MENU:
+            if ((current_item - 1) == MAPPINGS_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(MAPPINGS_MENU_END - 1);
+            }
+            else {
+                update_item(current_item - 1);
+            }
+            break;
+        case CALIBRATION_MENU:
+            if ((current_item - 0x10) == CALIBRATION_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(CALIBRATION_MENU_END - 0x10);
+            }
+            else {
+                update_item(current_item - 0x10);
+            }
+            break;
+        case SAVE_CONFIG_MENU:
+            if (current_item == EXIT) {
+                update_item(SAVE_CONFIG_ENTRY);
+            }
+            else if (current_item == RESET_ENTRY){
+                update_item(EXIT);
+            }
+            else {
+                current_item--;
+                update_item(current_item);
+            }
+            break;
+        case LOGGING_MENU:
+            if ((current_item - 1) == LOGGING_MENU) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(LOGGING_MENU_END - 1);
+            }
+            else {
+                update_item(current_item - 1);
+            }
+            break;
+        case SAVE_VALUE:
+            if (current_item == SAVE_VALUE) {
+                update_item(EXIT);
+            }
+            else if (current_item == EXIT) {
+                update_item(RESET_VALUE);
+            }
+            else {
+                update_item(current_item - 1);
+            }
+        default:
+            if (base = is_curve_menu(current_menu)) {
+                if (current_item == base + 1) {
+                    update_item(EXIT);
+                }
+                else if (current_item == EXIT) {
+                    update_item(base - 1 + 2*CAL_CURVE_SIZE);
+                }
+                else {
+                    update_item(current_item - 2);
+                }
+            }
     }
 }
 
@@ -1092,27 +1132,32 @@ static inline void decrease_val(void) {
     }
 }
 static inline void save_value(uint64_t sel) {
-    if (sel - SAVE_VALUE) {
-        // Set value for prev entry
-        menu_pop();
-        menu_entry_t current_menu = menu_peek();
-        current_menu.data(current_menu.param);
-    }
-    else {
-        // pop prev entry to avoid saving value to local config
-        menu_pop();
-        menu_pop();
+    switch (sel) {
+        case SAVE_VALUE:
+            // Set value for prev entry
+            menu_pop(); // save value entry
+            menu_entry_t current_menu = menu_peek();
+            current_menu.data(current_menu.param);
+            menu_pop(); // prev entry
+            break;
+        case EXIT:
+            // pop prev entry to avoid saving value to local config
+            menu_pop();
+            break;
+        default:
+            break;
     }
 }
 static inline void select_item(void) {
     menu_entry_t current_menu = menu_peek();
-    if (is_menu(current_menu.menu_id)) {
+    if (is_menu(current_menu.menu_id) || is_log(current_menu.menu_id)) {
         current_menu.data(current_menu.param);
     }
+    // ask to confirm value
     else if (is_entry(current_menu.menu_id)) {
         menu_entry_t entry;
         entry.menu_id = SAVE_VALUE;
-        entry.param = SAVE_VALUE+1; // default to true
+        entry.param = SAVE_VALUE; // default to yes
         entry.data = (menu_fn)&save_value;
     }
     update_display = true;
@@ -1304,9 +1349,113 @@ static inline void extra_ctrl_curve_entry(uint64_t val) {
         config_buffer.extra_ctrl_curve_out[i_pt] = y;
     }
 }
+
+static inline void print_midi_state(void) {
+    printf("MIDI state:\n");
+    printf("  Note On: %d\n", midi_state->note_on);
+    printf("  pitch: %s\n", note_names[midi_state->pitch]);
+    printf("  velocity: %d\n", midi_state->velocity);
+    printf("  pitch bend: %d\n", midi_state->pitch_bend);
+    printf("  pressure: %d\n", midi_state->pressure);
+    printf("  modulation wheel: %d\n", midi_state->mod_wheel);
+    printf("  breath controller: %d\n", midi_state->breath_ctrl);
+    printf("  sustain: %s\n", midi_state->sustain ? "on" : "off");
+    printf("  filter cutoff: %d\n", midi_state->filter);
+    printf("  foot controller: %d\n", midi_state->foot_ctrl);
+    printf("  channel volume: %d\n", midi_state->ch_volume);
+    printf("  expression controller: %d\n", midi_state->exp_ctrl);
+}
+static inline void print_config(void) {
+    const char mapping_names[] = {"None", "Constant", "Breath Sensor", "Bite Sensor", "Lip/Embouchure Sensor"};
+    printf("EVI Config file:\n");
+    printf("  [Device]\n");
+    printf("    Connection = %s\n", evi_config->connection);
+    printf("    Deglitch time = %d ms\n", evi_config->t_deglitch_ms);
+    printf("    Button click time = %d ms\n", evi_config->t_button_click_ms);
+    printf("  [MIDI]\n");
+    printf("    MIDI group = %d\n", evi_config->group);
+    printf("    MIDI channel = %d\n", evi_config->channel);
+    printf("    MIDI program = %d\n", evi_config->program);
+    printf("    MIDI bank: %d\n", evi_config->bank);
+    printf("    Mono/poly mode = %s\n", evi_config->mono_poly_mode);
+    printf("  [Mappings]\n");
+    printf("    Breath controller mapping = %s\n", mapping_names[evi_config->breath_ctrl]);
+    printf("    Breath controller default value = %d\n", evi_config->bc_default);
+    printf("    Velocity mapping = %s\n", mapping_names[evi_config->velocity]);
+    printf("    Velocity default value = %d\n", evi_config->vel_default);
+    printf("    Pressure mapping = %s\n", mapping_names[evi_config->pressure]);
+    printf("    Pressure default value = %d\n", evi_config->pres_default);
+    printf("    Portamento mapping = %s\n", mapping_names[evi_config->portamento]);
+    printf("    Portamento default value = %d\n", evi_config->port_default);
+    printf("    Sustain mapping = %s\n", mapping_names[evi_config->sustain]);
+    printf("    Sustain threshold = %d\n", evi_config->sus_th);
+    printf("    Modulation wheel mapping = %s\n", mapping_names[evi_config->mod_wheel]);
+    printf("    Modulation wheel default value = %d\n", evi_config->mw_default);
+    printf("    Filter cutoff mapping = %s\n", mapping_names[evi_config->filter]);
+    printf("    Filter cutoff default value = %d\n", evi_config->fltr_default);
+    printf("    Foot controller mapping = %s\n", mapping_names[evi_config->foot_ctrl]);
+    printf("    Foot controller default value = %d\n", evi_config->fc_default);
+    printf("    Channel volume mapping = %s\n", mapping_names[evi_config->ch_volume]);
+    printf("    Channel volume default value = %d\n", evi_config->chv_default);
+    printf("    Expression controller mapping = %s\n", mapping_names[evi_config->exp_ctrl]);
+    printf("    Expression controller default value = %d\n", evi_config->ec_default);
+    printf("  [Calibration]\n");
+    printf("    Note on threshold = %d\n", evi_config->note_on_th);
+    printf("    Note off threshold = %d\n", evi_config->note_off_th);
+    printf("    Breath curve in = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%f ", evi_config->breath_curve_in[i]);
+    }
+    printf("\n");
+    printf("    Breath curve out = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%d ", evi_config->breath_curve_out[i]);
+    }
+    printf("\n");
+    printf("    Bite curve in = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%f ", evi_config->bite_curve_in[i]);
+    }
+    printf("\n");
+    printf("    Bite curve out = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%d ", evi_config->bite_curve_out[i]);
+    }
+    printf("\n");
+    printf("    Extra ctrl curve in = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%d ", evi_config->extra_ctrl_curve_in[i]);
+    }
+    printf("\n");
+    printf("    Extra ctrl curve out = ");
+    for (int i = 0; i < CAL_CURVE_SIZE; i++) {
+        printf("%d ", evi_config->extra_ctrl_curve_out[i]);
+    }
+    printf("\n");
+}
+
+static inline void midi_state_log(uint64_t menu_select) {
+    if (menu_select == EXIT) {
+        menu_pop();
+        return;
+    }
+    if (midi_state_change) {
+        print_midi_state();
+    }
+}
+static inline void config_log(uint64_t menu_select) {
+    if (menu_select == EXIT) {
+        menu_pop();
+        return;
+    }
+    if (midi_state_change) {
+        print_midi_state();
+    }
+}
+
 static inline void device_menu(uint64_t menu_select) {
     menu_entry_t entry;
-    if ((menu_select >= DEVICE_MENU+1) && (menu_select < DEVICE_MENU_END)) {
+    if (((menu_select >= DEVICE_MENU+1) && (menu_select < DEVICE_MENU_END)) || (menu_select == EXIT)) {
         switch (menu_select)
         {
             case CONNECTION_ENTRY:
@@ -1350,7 +1499,7 @@ static inline void device_menu(uint64_t menu_select) {
 }
 static inline void midi_menu(uint64_t menu_select) {
     menu_entry_t entry;
-    if ((menu_select >= MIDI_MENU+1) && (menu_select < MIDI_MENU_END)) {
+    if (((menu_select >= MIDI_MENU+1) && (menu_select < MIDI_MENU_END)) || (menu_select == EXIT)) {
         switch (menu_select)
         {
             case GROUP_ENTRY:
@@ -1406,7 +1555,7 @@ static inline void midi_menu(uint64_t menu_select) {
 }
 static inline void mappings_menu(uint64_t menu_select) {
     menu_entry_t entry;
-    if ((menu_select >= MAPPINGS_MENU+1) && (menu_select < MAPPINGS_MENU_END)) {
+    if (((menu_select >= MAPPINGS_MENU+1) && (menu_select < MAPPINGS_MENU_END)) || (menu_select == EXIT)) {
         switch (menu_select)
         {
             case BREATH_CTRL_ENTRY:
@@ -1604,51 +1753,67 @@ static inline void save_config_menu(uint64_t menu_select) {
         break;
     }
 }
+static inline void logging_menu(uint64_t menu_select) {
+    menu_entry_t entry;
+    switch (menu_select) {
+        case MIDI_LOG_ENTRY:
+            entry.menu_id = MIDI_LOG_ENTRY;
+            entry.param = MIDI_LOG_ENTRY;
+            entry.data = (menu_fn)&midi_log;
+            menu_push(entry);
+            break;
+        case EXIT:
+            menu_pop();
+            break;
+        default:
+            break;
+    }
+}
 static inline void main_menu(uint64_t menu_select) {
     menu_entry_t entry;
-    if ((menu_select == DEVICE_MENU) || (menu_select == MIDI_MENU) || \
-        (menu_select == MAPPINGS_MENU) || (menu_select == CALIBRATION_MENU) || \
-        (menu_select == SAVE_CONFIG_MENU) || (menu_select == EXIT)) {
-        switch (menu_select) {
-            case DEVICE_MENU:
-                entry.menu_id = DEVICE_MENU;
-                entry.param = DEVICE_MENU + 0x100;
-                entry.data = (menu_fn)&device_menu;
-                menu_push(entry);
-                break;
-            case MIDI_MENU:
-                entry.menu_id = MIDI_MENU;
-                entry.param = MIDI_MENU + 1;
-                entry.data = (menu_fn)&midi_menu;
-                menu_push(entry);
-                break;
-            case MAPPINGS_MENU:
-                entry.menu_id = MAPPINGS_MENU;
-                entry.param = MAPPINGS_MENU + 1;
-                entry.data = (menu_fn)&mappings_menu;
-                menu_push(entry);
-                break;
-            case CALIBRATION_MENU:
-                entry.menu_id = CALIBRATION_MENU;
-                entry.param = CALIBRATION_MENU + 0x10;
-                entry.data = (menu_fn)&calibration_menu;
-                menu_push(entry);
-                break;
-            case SAVE_CONFIG_MENU:
-                entry.menu_id = SAVE_CONFIG_MENU;
-                entry.param = SAVE_CONFIG_MENU + 1;
-                entry.data = (menu_fn)&save_config_menu;
-                menu_push(entry);
-                break;
-            case EXIT:
-                menu_pop();
-                break;
-            default:
-                break;
-        }
-    }
-    else {
-        printf("Invalid selection\n");
+    switch (menu_select) {
+        case DEVICE_MENU:
+            entry.menu_id = DEVICE_MENU;
+            entry.param = DEVICE_MENU + 0x100;
+            entry.data = (menu_fn)&device_menu;
+            menu_push(entry);
+            break;
+        case MIDI_MENU:
+            entry.menu_id = MIDI_MENU;
+            entry.param = MIDI_MENU + 1;
+            entry.data = (menu_fn)&midi_menu;
+            menu_push(entry);
+            break;
+        case MAPPINGS_MENU:
+            entry.menu_id = MAPPINGS_MENU;
+            entry.param = MAPPINGS_MENU + 1;
+            entry.data = (menu_fn)&mappings_menu;
+            menu_push(entry);
+            break;
+        case CALIBRATION_MENU:
+            entry.menu_id = CALIBRATION_MENU;
+            entry.param = CALIBRATION_MENU + 0x10;
+            entry.data = (menu_fn)&calibration_menu;
+            menu_push(entry);
+            break;
+        case SAVE_CONFIG_MENU:
+            entry.menu_id = SAVE_CONFIG_MENU;
+            entry.param = SAVE_CONFIG_MENU + 1;
+            entry.data = (menu_fn)&save_config_menu;
+            menu_push(entry);
+            break;
+        case LOGGING_MENU:
+            entry.menu_id = LOGGING_MENU;
+            entry.param = LOGGING_MENU + 1;
+            entry.data = (menu_fn)&logging_menu;
+            menu_push(entry);
+            break;
+        case EXIT:
+            menu_pop();
+            break;
+        default:
+            printf("Invalid selection\n");
+            break;
     }
 }
 
@@ -1778,10 +1943,12 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     case 3: return MAPPINGS_MENU;
                     case 4: return CALIBRATION_MENU;
                     case 5: return SAVE_CONFIG_MENU;
-                    case 6: return EXIT;
+                    case 6: return LOGGING_MENU;
+                    case 7: return EXIT;
                     default: return -1;
                 }
             }
+            else return -1;
         case DEVICE_MENU:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1793,7 +1960,8 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     case 4: return EXIT;
                     default: return -1;
                 }
-            }         
+            }    
+            else return -1;     
         case MIDI_MENU:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1808,6 +1976,7 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     default: return -1;
                 }
             }
+            else return -1;
         case MAPPINGS_MENU:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1837,6 +2006,7 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     default: return -1;
                 }
             }
+            else return -1;
         case CALIBRATION_MENU:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1851,6 +2021,7 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     default: return -1;
                 }
             }
+            else return -1;
         case SAVE_CONFIG_MENU:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1862,6 +2033,7 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     default: return -1;
                 }
             }
+            else return -1;
         case SAVE_VALUE:
             usb_sel = get_usb_selection(usb_in,&err_log);
             *err = err_log;
@@ -1872,6 +2044,7 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     default: return SAVE_VALUE+1;
                 }
             }
+            else return -1;
         case CONNECTION_ENTRY:
             usb_val = get_usb_val(usb_in,&err_log);
             *err = err_log;
@@ -2032,6 +2205,16 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
             *err = err_log;
             if (err_log!=-1) return usb_val;
             else return -1;
+        case MIDI_STATE_LOG:
+            if (*usb_in!='\0') {
+                return EXIT;
+            }
+            else return MIDI_STATE_LOG;
+        case CONFIG_LOG:
+            if (*usb_in!='\0') {
+                return EXIT;
+            }
+            else return CONFIG_LOG;
         default:
             if (is_curve_entry(current_menu)) {
                 usb_val = get_usb_curve_vals(usb_in,&err_log);
@@ -2059,7 +2242,8 @@ static inline void print_menu_usb_interface(void) {
             printf("3) Mappings\n");
             printf("4) Calibration\n");
             printf("5) Save Config\n");
-            printf("6) Exit\n");
+            printf("6) Logging\n");
+            printf("7) Exit\n");
             printf("Enter choice: ");
             break;
         case DEVICE_MENU:
@@ -2067,7 +2251,7 @@ static inline void print_menu_usb_interface(void) {
             printf("-----------\n");
             printf("1) Connection: %s\n", config_buffer.connection);
             printf("2) Deglitch time: %d ms\n", config_buffer.t_deglitch_ms);
-            printf("3) Button click time: %d ms\n", config_buffer.t_deglitch_ms);
+            printf("3) Button click time: %d ms\n", config_buffer.t_button_click_ms);
             printf("4) Back\n");
             printf("Enter choice: ");
             break;
@@ -2151,6 +2335,14 @@ static inline void print_menu_usb_interface(void) {
             printf("1) Save\n");
             printf("2) Reset\n");
             printf("3) Cancel\n");
+            printf("Enter choice: ");
+            break;
+        case LOGGING_MENU:
+            printf("Logging Menu\n");
+            printf("------------\n");
+            printf("1) MIDI monitor\n");
+            printf("2) Print config\n");
+            printf("3) Back\n");
             printf("Enter choice: ");
             break;
         case SAVE_VALUE:
@@ -2293,7 +2485,7 @@ static inline void print_menu_usb_interface(void) {
             printf("Select point: ");
             break;
         case EXTRA_CTRL_CURVE_ENTRY:
-            printf("Edit bite curve\n");
+            printf("Edit extra controller curve\n");
             printf("Point:  0   1   2   3   4\n");
             printf("in:     ");
             for (int i=0; i<CAL_CURVE_SIZE; i++) {
@@ -2327,19 +2519,44 @@ static inline void print_menu_lcd_interface(void) {
     // LCD interface is not implemented yet. Placeholder for future display logic.
 }
 
+// Invoked when line state DTR & RTS are changed via SET_CONTROL_LINE_STATE
+void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts) {
+    (void)itf;
+    (void)rts;
+
+    if (dtr) {
+        // Terminal connected
+        update_display = true;
+        menu_active = true;
+        sleep_ms(100); // delay to give terminal time to connect/initialize
+        led_blink_triple(200);
+    } else {
+        // Terminal disconnected
+        menu_active = false;
+        led_blink_triple(200);
+        led_blink_triple(200);
+        led_blink_triple(200);
+    }
+}
+
 void menu_process(void) {
     if (USB_INTERFACE) {
-        char usb_buffer[USB_BUFFER_SIZE];
-        int err_log;
-        int current_menu = get_menu_id();
-        if (update_display) {
-            print_menu_usb_interface();
-        }
-        usb_read_line(usb_buffer);
-        if (*usb_buffer != '\0') {
-            uint64_t menu_sel = parse_usb_input(usb_buffer,&err_log);
-            if (err_log!=-1) {
-                update_item(menu_sel);
+        if (tud_cdc_connected() && menu_active) {
+            static char usb_buffer[USB_BUFFER_SIZE];
+            int err_log;
+            int current_menu = get_menu_id();
+            if (update_display) {
+                print_menu_usb_interface();
+            }
+            usb_read_line(usb_buffer);
+            if (*usb_buffer != '\0') {
+                uint64_t menu_sel = parse_usb_input(usb_buffer,&err_log);
+                if (err_log!=-1) {
+                    update_item(menu_sel);
+                    select_item();
+                }
+            }
+            else if (is_log(current_menu)) {
                 select_item();
             }
         }

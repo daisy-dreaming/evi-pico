@@ -4,9 +4,11 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-
+#include "tusb.h"
 #include "config.h"
+#include "usb_midi2.h"
 #include "inputs.h"
+#include "outputs.h"
 
 
 void init_menu(void);

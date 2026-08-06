@@ -9,6 +9,19 @@
 #include "pico/sync.h"
 #include "pico_lfs.h"
 #include "minIni.h"
+#include "outputs.h"
+
+// 64KB filesystem size
+#ifndef FS_SIZE
+    #define FS_SIZE (64 * 1024)
+#endif
+
+#ifdef PICO_CYW43_SUPPORTED
+    #include "pico/btstack_flash_bank.h"
+    #define FLASH_OFFSET (PICO_FLASH_BANK_STORAGE_OFFSET - FS_SIZE)
+#else
+    #define FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - FS_SIZE)
+#endif
 
 #define CAL_CURVE_SIZE 5
 
@@ -63,8 +76,10 @@ typedef struct EVIConfig {
 
 extern evi_config_t *evi_config;
 extern struct lfs_config *lfs_cfg;
-extern lfs_t *lfs;
+extern lfs_t lfs;
 extern lfs_file_t *config_file;
+
+extern const char mapping_names[5][32];
 
 void init_lfs(void);
 int init_config(evi_config_t *config);

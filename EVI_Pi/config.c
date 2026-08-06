@@ -1,17 +1,5 @@
 #include "config.h"
 
-// 64KB filesystem size
-#ifndef FS_SIZE
-    #define FS_SIZE (64 * 1024) 
-#endif
-
-#ifdef PICO_CYW43_SUPPORTED
-    #include "pico/btstack_flash_bank.h"
-    #define FLASH_OFFSET (PICO_FLASH_BANK_STORAGE_OFFSET - FS_SIZE)
-#else
-    #define FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - FS_SIZE)
-#endif
-
 // default values
 #define DEFAULT_CONNECTION_TYPE 0 // 0 = usb (default), 1 = bluetooth
 #define DEFAULT_T_DEGLITCH_MS 40
@@ -32,6 +20,61 @@
 // #define DEFAULT_EXTRA_CTRL_FN  0x01
 #define DEFAULT_NOTE_ON_TH  0x0100
 #define DEFAULT_NOTE_OFF_TH 0x0200
+
+evi_config_t *evi_config;
+
+// lfs/config initialization
+struct lfs_config *lfs_cfg;
+lfs_t lfs;
+lfs_file_t *config_file;
+static bool lfs_is_mounted = false;
+
+static char *dir_path = "/config";
+static char *file_path = "/config/EVI_Pi.cfg";
+
+const char mapping_names[5][32] = {"None", "Constant", "Breath Sensor", "Bite Sensor", "Lip/Embouchure Sensor"};
+
+void init_lfs(void) {
+    lfs_cfg = pico_lfs_init(FLASH_OFFSET, FS_SIZE);
+    if (!lfs_cfg) {
+        panic("out of memory");
+    }
+
+    /* Initialize filesystem */
+    int err = lfs_mount(&lfs, lfs_cfg);
+    if (err == LFS_ERR_OK) {
+        lfs_is_mounted = true;
+    }
+    else {
+        /* Format new FS if needed */
+        err = lfs_format(&lfs, lfs_cfg);
+        if (err != LFS_ERR_OK) {
+            panic("failed to format filesystem");
+        }
+        err = lfs_mount(&lfs, lfs_cfg);
+        if (err == LFS_ERR_OK) {
+            lfs_is_mounted = true;
+        }
+        else {
+            panic("failed to mount new filesystem");
+        }
+    }
+}
+
+// Returns true if the file or directory exists
+static inline bool path_exists(const char *path) {
+    struct lfs_info info;
+    // lfs_stat returns 0 on success, or a negative error code on failure
+    int err = lfs_stat(&lfs, path, &info);
+    if (err == LFS_ERR_NOENT) {
+        return false; // File distinctly does not exist
+    } else if (err < 0) {
+        printf("An error occurred: %d\n", err);
+        return false; // Handle other errors (e.g., IO errors) as non-existent or exceptional
+    }
+    return true; // File exists
+}
+
 static const float default_breath_curve_in[CAL_CURVE_SIZE] = {
     0, 0.8, 1.6, 2.5, 3.3
 };
@@ -50,49 +93,6 @@ static const uint32_t default_extra_ctrl_curve_in[CAL_CURVE_SIZE] = {
 static const uint32_t default_extra_ctrl_curve_out[CAL_CURVE_SIZE] = {
     0x00000000, 0x08000000, 0x20000000, 0x80000000, 0xFFFFFFFF
 };
-
-evi_config_t *evi_config;
-
-struct lfs_config *lfs_cfg;
-lfs_t *lfs;
-
-static char *dir_path = "/config";
-static char *file_path = "/config/EVI_Pi.cfg";
-
-// lfs initialization/config
-lfs_file_t *config_file;
-
-// Returns true if the file or directory exists
-static inline bool path_exists(const char *path) {
-    struct lfs_info info;
-    // lfs_stat returns 0 on success, or a negative error code on failure
-    int err = lfs_stat(lfs, path, &info);
-    if (err == LFS_ERR_NOENT) {
-        return false; // File distinctly does not exist
-    } else if (err < 0) {
-        printf("An error occurred: %d\n", err);
-        return false; // Handle other errors (e.g., IO errors) as non-existent or exceptional
-    }
-    return true; // File exists
-}
-
-void init_lfs(void) {
-    lfs_cfg = pico_lfs_init(FLASH_OFFSET, FS_SIZE);
-    if (!lfs_cfg)
-        panic("out of memory");
-
-    /* Format new FS if needed */
-    int err = lfs_mount(lfs, lfs_cfg);
-    if (err != LFS_ERR_OK) {
-        /* Initialize new filesystem */
-        err = lfs_format(lfs, lfs_cfg);
-        if (err != LFS_ERR_OK)
-        panic("failed to format filesystem");
-        err = lfs_mount(lfs, lfs_cfg);
-        if (err != LFS_ERR_OK)
-        panic("failed to mount new filesystem");
-    }
-}
 
 static inline void init_default_config(evi_config_t * config) {
     char * connection_type = (DEFAULT_CONNECTION_TYPE) ? "bluetooth" : "usb";
@@ -229,11 +229,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
             config->note_on_th = strtol(Value,&endptr,0);
         else if (strcmp(Key,"note_off_threshold")==0)
             config->note_off_th = strtol(Value,&endptr,0);
-        else if (strcmp(Key,"breath_curve_in"))
+        else if (strcmp(Key,"breath_curve_in")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->breath_curve_in[i] = strtof(tok,&endptr);
@@ -242,11 +243,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
                 else break;
             }
         }
-        else if (strcmp(Key,"breath_curve_out"))
+        else if (strcmp(Key,"breath_curve_out")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->breath_curve_out[i] = strtol(tok,&endptr,0);
@@ -255,11 +257,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
                 else break;
             }
         }
-        else if (strcmp(Key,"bite_curve_in"))
+        else if (strcmp(Key,"bite_curve_in")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->bite_curve_in[i] = strtof(tok,&endptr);
@@ -268,11 +271,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
                 else break;
             }
         }
-        else if (strcmp(Key,"bite_curve_out"))
+        else if (strcmp(Key,"bite_curve_out")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->bite_curve_out[i] = strtol(tok,&endptr,0);
@@ -282,11 +286,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
                     break;
             }
         }
-        else if (strcmp(Key,"extra_ctrl_curve_in"))
+        else if (strcmp(Key,"extra_ctrl_curve_in")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->extra_ctrl_curve_in[i] = strtol(tok,&endptr,0);
@@ -296,11 +301,12 @@ static inline int parse_config(const char *Section, const char *Key, const char 
                     break;
             }
         }
-        else if (strcmp(Key,"extra_ctrl_curve_out"))
+        else if (strcmp(Key,"extra_ctrl_curve_out")==0)
         {
-            char *val;
-            strcpy(val,Value);
-            const char *tok = strtok(val,",");
+            char val_buffer[128];
+            strncpy(val_buffer, Value, sizeof(val_buffer) - 1);
+            val_buffer[sizeof(val_buffer) - 1] = '\0';
+            char *tok = strtok(val_buffer,",");
             for (int i=0; i < CAL_CURVE_SIZE; i++) {
                 if (tok!=NULL) {
                     config->extra_ctrl_curve_out[i] = strtol(tok,&endptr,0);
@@ -331,7 +337,7 @@ static inline void read_config_file(evi_config_t *config) {
         printf("Config file not found. Using defaults.");
         if (!path_exists(dir_path)) {
             // Create directory
-            lfs_mkdir(lfs,dir_path);
+            lfs_mkdir(&lfs,dir_path);
         }
         init_default_config(config);
         write_config_file(config);
@@ -339,7 +345,17 @@ static inline void read_config_file(evi_config_t *config) {
 }
 
 int init_config(evi_config_t *config) {
-    read_config_file(config);
+    if (lfs_is_mounted) {
+        read_config_file(config);
+        return 1;
+    }
+    else {
+        printf("lfs not initialized, attempting re-initialization to use defaults\n");
+        init_lfs();
+        // use read_config_file since it has structure to write path directories already
+        read_config_file(config);
+        return -1;
+    }
 }
 
 void update_config(evi_config_t *config, evi_config_t new_config) {

@@ -28,9 +28,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-#include "bsp/board_api.h"
 #include "tusb.h"
-#include "class/midi/midi2_device.h"
 #include "config.h"
 #include "inputs.h"
 
@@ -73,6 +71,8 @@ typedef struct MIDIState{
 
 extern midi_ctrl_mapping_t *midi_config;
 extern midi_state_t *midi_state;
+extern bool midi_state_change;
+extern char note_names[128][8];
 
 // make private/static since not used outside midi_process
 // // MIDI 2.0 message sending functions
@@ -84,6 +84,7 @@ extern midi_state_t *midi_state;
 // void send_channel_pressure(uint8_t grp, uint8_t ch, uint32_t val32);
 // void send_poly_pressure(uint8_t grp, uint8_t ch, uint8_t note, uint32_t val32);
 
+void init_midi(void);
 void midi_process(midi_input_event_t input);
 
 #endif // USB_MIDI2_H

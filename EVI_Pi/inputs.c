@@ -81,6 +81,7 @@ void deinit_pios(void) {
 }
 
 void init_adc_gpios(void) {
+    adc_init();
     adc_gpio_init(breath_sensor_adc_pin);
     adc_gpio_init(bite_sensor_adc_pin);
 }
@@ -154,136 +155,6 @@ void menu_inputs_process(void) {
     }
 }
 
-static const uint8_t note_seq[] = {
-    0b01110000,
-    0b01010000,
-    0b01110010,
-    0b01010010,
-    0b01100000,
-    0b01110001,
-    0b01000000,
-    0b01010001,
-    0b01100010,
-    0b01110100,
-    0b01110011,
-    0b00110000,
-    0b01000010,
-    0b01010100,
-    0b01010011,
-    0b01100001,
-    0b01110110,
-    0b00010000,
-    0b00110010,
-    0b01000001,
-    0b01010110,
-    0b01100100,
-    0b01100011,
-    0b01110101,
-    0b01111000,
-    0b00010010,
-    0b00100000,
-    0b00110001,
-    0b01000100,
-    0b01000011,
-    0b01010101,
-    0b01011000,
-    0b01100110,
-    0b01110111,
-    0b01111010,
-    0b00000000,
-    0b00010001,
-    0b00100010,
-    0b00110100,
-    0b00110011,
-    0b01000110,
-    0b01010111,
-    0b01011010,
-    0b01100101,
-    0b01101000,
-    0b01111001,
-    0b00000010,
-    0b00010100,
-    0b00010011,
-    0b00100001,
-    0b00110110,
-    0b01000101,
-    0b01001000,
-    0b01011001,
-    0b01100111,
-    0b01101010,
-    0b01111100,
-    0b01111011,
-    0b00000001,
-    0b00010110,
-    0b00100100,
-    0b00100011,
-    0b00110101,
-    0b00111000,
-    0b01000111,
-    0b01001010,
-    0b01011100,
-    0b01011011,
-    0b01101001,
-    0b01111110,
-    0b00000100,
-    0b00000011,
-    0b00010101,
-    0b00011000,
-    0b00100110,
-    0b00110111,
-    0b00111010,
-    0b01001001,
-    0b01011110,
-    0b01101100,
-    0b01101011,
-    0b01111101,
-    0b00000110,
-    0b00010111,
-    0b00011010,
-    0b00100101,
-    0b00101000,
-    0b00111001,
-    0b01001100,
-    0b01001011,
-    0b01011101,
-    0b01101110,
-    0b01111111,
-    0b00000101,
-    0b00001000,
-    0b00011001,
-    0b00100111,
-    0b00101010,
-    0b00111100,
-    0b00111011,
-    0b01001110,
-    0b01011111,
-    0b01101101,
-    0b00000111,
-    0b00001010,
-    0b00011100,
-    0b00011011,
-    0b00101001,
-    0b00111110,
-    0b01001101,
-    0b01101111,
-    0b00001001,
-    0b00011110,
-    0b00101100,
-    0b00101011,
-    0b00111101,
-    0b01001111,
-    0b00001100,
-    0b00001011,
-    0b00011101,
-    0b00101110,
-    0b00111111,
-    0b00001110,
-    0b00011111,
-    0b00101101,
-    0b00001101,
-    0b00101111,
-    0b00001111
-};
 static inline uint32_t decode_gray_code(uint8_t input, bool touch_sensor) {
     // Implement logic as switch to model a mux/lut
     switch (input) {
@@ -512,11 +383,11 @@ midi_input_event_t read_midi_inputs_process(uint32_t loopback_val) {
     // read octave and keys, decode to midi note value
     inputs.note = get_note(loopback_val);
     // velocity, histeresis for note on/off
-    inputs.breath_ctrl_val = read_breath_sensor(0x08000);
-    inputs.bite_ctrl_val = read_bite_sensor(0x01000);
+    inputs.breath_ctrl_val = read_breath_sensor(0xFFFFFFFF);
+    inputs.bite_ctrl_val = read_bite_sensor(0x0);
     inputs.extra_ctrl_val = read_extra_controller(0x0);
-    inputs.vibrato = read_vibrato_sensor(0);
-    inputs.pitch_bend = read_pitch_bend_sensor(0);
-    inputs.timestamp = (uint16_t) (time_us_64() >> 5); // shift to be 32us resolution for usb midi2.0 standard
+    inputs.vibrato = read_vibrato_sensor(0x0);
+    inputs.pitch_bend = read_pitch_bend_sensor(0x0);
+    inputs.timestamp = (uint16_t) (time_us_32() >> 5); // shift to be 32us resolution for usb midi2.0 standard
     return inputs;
 }

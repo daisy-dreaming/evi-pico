@@ -26,16 +26,28 @@ uint breath_sensor_adc_pin = 26;
 uint bite_sensor_adc_pin = 27;
 float conversion_factor = 3.3f / ((1<<12) - 1); // 12-bit ADC, assume 3.3V max
 
-absolute_time_t button_timeout = 0;
+bool usb_keyboard_input = false;
+uint8_t usb_keyboard_data = 0;
 
-static inline float read_adc(int pin) {
+static absolute_time_t button_timeout = 0;
+
+float read_adc(int pin) {
+    // read adc pin and aggregate to reduce noise
     adc_select_input(pin - BASE_ADC_PIN);
-    return (float) adc_read() * conversion_factor;
+    uint64_t in_sum = 0;
+    // int64 allows max 4 aggregate reads to avoid overflow (max when int16 = 0xFFFF)
+    for (int i = 4; i != 0; i--) {
+        in_sum += adc_read();
+    }
+    return (float) in_sum / 4 * conversion_factor;
 }
 static inline uint32_t interpf2i(float input,float cal_curve_in[CAL_CURVE_SIZE], uint32_t cal_curve_out[CAL_CURVE_SIZE]) {
     int sect;
     // find what points the input is between
     for (int i=0; i < (CAL_CURVE_SIZE-1); i++) {
+        if (i==0 && input < cal_curve_in[i]) {
+            return cal_curve_out[i];
+        }
         if ((input >= cal_curve_in[i]) && (input <= cal_curve_in[i+1])) {
             sect = i;
             break;
@@ -43,7 +55,13 @@ static inline uint32_t interpf2i(float input,float cal_curve_in[CAL_CURVE_SIZE],
     }
     float b = (cal_curve_out[sect+1] - cal_curve_out[sect]) / (cal_curve_in[sect+1] - cal_curve_in[sect]);
     // linear interpolation between points b(x-x0) + y0
-    return (uint32_t) (b*(input - cal_curve_in[sect]) + cal_curve_out[sect]);
+    float out = (b*(input - cal_curve_in[sect]) + cal_curve_out[sect]);
+    // correct rounding error
+    float decimal = out - (uint32_t) out;
+    if (decimal >= 0.5)
+        return (uint32_t) out + 1;
+    else
+        return (uint32_t) out;
 }
 static inline uint32_t interpi2i(uint32_t input, uint32_t cal_curve_in[CAL_CURVE_SIZE], uint32_t cal_curve_out[CAL_CURVE_SIZE]) {
     int sect;
@@ -61,7 +79,7 @@ static inline uint32_t interpi2i(uint32_t input, uint32_t cal_curve_in[CAL_CURVE
 
 // PIO clk freq
 float clk_div = 1.0f; //(float)BASE_FREQ / 10000.0f; // set clock to 10kHz for testing
-uint8_t n = 5; // read 5 times 4-clear fifo, 1 more to read next data byte
+static uint8_t n = 5; // read 5 times 4-clear fifo, 1 more to read next data byte
 
 void init_pios(void) {
     // Input shift reg
@@ -151,7 +169,7 @@ void menu_inputs_process(void) {
     // only queue inputs if they have changed or wheel still spinning
     if ((time_reached(button_timeout) && (event.wheel!=0 || event.up || event.down || event.left || event.right || (event.center && !last.center))) || (event.wheel!=last.wheel || event.up != last.up || event.down!=last.down || event.left!=last.left || event.right!=last.right || event.center!=last.center)) {
         menu_inputs_queue(event);
-        button_timeout = make_timeout_time_ms(evi_config->t_button_click_ms);
+        button_timeout = make_timeout_time_ms(evi_config.t_button_click_ms);
     }
 }
 
@@ -189,140 +207,140 @@ static inline uint32_t decode_keys_arithm(uint8_t input) {
     out += 4*((input & 0b01000000)>>6);
     return out;
 }
-static inline uint32_t decode_keys_lut(uint8_t input) {
-    // Implement logic as switch to model a mux/lut
-    switch (input) {
-        case 0b01110000: return 18; // 567      - G
-        case 0b01010000: return 17; // 57       - F#
-        case 0b01110010: return 17; // 2567     - F#
-        case 0b01010010: return 16; // 257      - F
-        case 0b01100000: return 16; // 67       - F
-        case 0b01110001: return 16; // 1567     - F
-        case 0b01000000: return 15; // 7        - E
-        case 0b01010001: return 15; // 157      - E
-        case 0b01100010: return 15; // 267      - E
-        case 0b01110100: return 15; // 3567     - E
-        case 0b01110011: return 15; // 12567    - E
-        case 0b00110000: return 14; // 56       - Eb
-        case 0b01000010: return 14; // 27       - Eb
-        case 0b01010100: return 14; // 357      - Eb
-        case 0b01010011: return 14; // 1257     - Eb
-        case 0b01100001: return 14; // 167      - Eb
-        case 0b01110110: return 14; // 23567    - Eb
-        case 0b00010000: return 13; // 5        - D
-        case 0b00110010: return 13; // 256      - D
-        case 0b01000001: return 13; // 17       - D
-        case 0b01010110: return 13; // 235      - D
-        case 0b01100100: return 13; // 367      - D
-        case 0b01100011: return 13; // 1267     - D
-        case 0b01110101: return 13; // 13567    - D
-        case 0b01111000: return 13; // 4567     - D
-        case 0b00010010: return 12; // 25       - C#
-        case 0b00100000: return 12; // 6        - C#
-        case 0b00110001: return 12; // 156      - C#
-        case 0b01000100: return 12; // 37       - C#
-        case 0b01000011: return 12; // 127      - C#
-        case 0b01010101: return 12; // 1357     - C#
-        case 0b01011000: return 12; // 457      - C#
-        case 0b01100110: return 12; // 2367     - C#
-        case 0b01110111: return 12; // 123567   - C#
-        case 0b01111010: return 12; // 24567    - C#
-        case 0b00000000: return 11; // 0        - C
-        case 0b00010001: return 11; // 15       - C
-        case 0b00100010: return 11; // 26       - C
-        case 0b00110100: return 11; // 356      - C
-        case 0b00110011: return 11; // 1256     - C
-        case 0b01000110: return 11; // 237      - C
-        case 0b01010111: return 11; // 12357    - C
-        case 0b01011010: return 11; // 2457     - C
-        case 0b01100101: return 11; // 1367     - C
-        case 0b01101000: return 11; // 467      - C
-        case 0b01111001: return 11; // 14567    - C
-        case 0b00000010: return 10; // 2        - B
-        case 0b00010100: return 10; // 35       - B
-        case 0b00010011: return 10; // 125      - B
-        case 0b00100001: return 10; // 16       - B
-        case 0b00110110: return 10; // 2356     - B
-        case 0b01000101: return 10; // 137      - B
-        case 0b01001000: return 10; // 47       - B
-        case 0b01011001: return 10; // 1457     - B
-        case 0b01100111: return 10; // 12367    - B
-        case 0b01101010: return 10; // 2467     - B
-        case 0b01111100: return 10; // 34567    - B
-        case 0b01111011: return 10; // 124567   - B
-        case 0b00000001: return 9;  // 1        - Bb
-        case 0b00010110: return 9;  // 235      - Bb
-        case 0b00100100: return 9;  // 36       - Bb
-        case 0b00100011: return 9;  // 126      - Bb
-        case 0b00110101: return 9;  // 1356     - Bb
-        case 0b00111000: return 9;  // 456      - Bb
-        case 0b01000111: return 9;  // 1237     - Bb
-        case 0b01001010: return 9;  // 247      - Bb
-        case 0b01011100: return 9;  // 3457     - Bb
-        case 0b01011011: return 9;  // 12457    - Bb
-        case 0b01101001: return 9;  // 1467     - Bb
-        case 0b01111110: return 9;  // 234567   - Bb
-        case 0b00000100: return 8;  // 3        - A
-        case 0b00000011: return 8;  // 12       - A
-        case 0b00010101: return 8;  // 135      - A
-        case 0b00011000: return 8;  // 45       - A
-        case 0b00100110: return 8;  // 236      - A
-        case 0b00110111: return 8;  // 12356    - A
-        case 0b00111010: return 8;  // 2456     - A
-        case 0b01001001: return 8;  // 147      - A
-        case 0b01011110: return 8;  // 23457    - A
-        case 0b01101100: return 8;  // 3467     - A
-        case 0b01101011: return 8;  // 12467    - A
-        case 0b01111101: return 8;  // 134567   - A
-        case 0b00000110: return 7;  // 23       - Ab
-        case 0b00010111: return 7;  // 1235     - Ab
-        case 0b00011010: return 7;  // 245      - Ab
-        case 0b00100101: return 7;  // 136      - Ab
-        case 0b00101000: return 7;  // 46       - Ab
-        case 0b00111001: return 7;  // 1456     - Ab
-        case 0b01001100: return 7;  // 347      - Ab
-        case 0b01001011: return 7;  // 1247     - Ab
-        case 0b01011101: return 7;  // 13457    - Ab
-        case 0b01101110: return 7;  // 23467    - Ab
-        case 0b01111111: return 7;  // 1234567  - Ab
-        case 0b00000101: return 6;  // 13       - G
-        case 0b00001000: return 6;  // 4        - G
-        case 0b00011001: return 6;  // 145      - G
-        case 0b00100111: return 6;  // 1236     - G
-        case 0b00101010: return 6;  // 246      - G
-        case 0b00111100: return 6;  // 3456     - G
-        case 0b00111011: return 6;  // 12456    - G
-        case 0b01001110: return 6;  // 2347     - G
-        case 0b01011111: return 6;  // 123457   - G
-        case 0b01101101: return 6;  // 13467    - G
-        case 0b00000111: return 5;  // 123      - F#
-        case 0b00001010: return 5;  // 24       - F#
-        case 0b00011100: return 5;  // 345      - F#
-        case 0b00011011: return 5;  // 1245     - F#
-        case 0b00101001: return 5;  // 146      - F#
-        case 0b00111110: return 5;  // 23456    - F#
-        case 0b01001101: return 5;  // 1347     - F#
-        case 0b01101111: return 5;  // 123467   - F#
-        case 0b00001001: return 4;  // 14       - F
-        case 0b00011110: return 4;  // 2345     - F
-        case 0b00101100: return 4;  // 346      - F
-        case 0b00101011: return 4;  // 1246     - F
-        case 0b00111101: return 4;  // 13456    - F
-        case 0b01001111: return 4;  // 12347    - F
-        case 0b00001100: return 3;  // 34       - E
-        case 0b00001011: return 3;  // 124      - E
-        case 0b00011101: return 3;  // 1345     - E
-        case 0b00101110: return 3;  // 2346     - E
-        case 0b00111111: return 3;  // 123456   - E
-        case 0b00001110: return 2;  // 234      - Eb
-        case 0b00011111: return 2;  // 12345    - Eb
-        case 0b00101101: return 2;  // 1346     - Eb
-        case 0b00001101: return 1;  // 134      - D
-        case 0b00101111: return 1;  // 12346    - D
-        case 0b00001111: return 0;  // 1234     - C#
-        default: return 11; // default to middle C
-    }
-}
+// static inline uint32_t decode_keys_lut(uint8_t input) {
+//     // Implement logic as switch to model a mux/lut
+//     switch (input) {
+//         case 0b01110000: return 18; // 567      - G
+//         case 0b01010000: return 17; // 57       - F#
+//         case 0b01110010: return 17; // 2567     - F#
+//         case 0b01010010: return 16; // 257      - F
+//         case 0b01100000: return 16; // 67       - F
+//         case 0b01110001: return 16; // 1567     - F
+//         case 0b01000000: return 15; // 7        - E
+//         case 0b01010001: return 15; // 157      - E
+//         case 0b01100010: return 15; // 267      - E
+//         case 0b01110100: return 15; // 3567     - E
+//         case 0b01110011: return 15; // 12567    - E
+//         case 0b00110000: return 14; // 56       - Eb
+//         case 0b01000010: return 14; // 27       - Eb
+//         case 0b01010100: return 14; // 357      - Eb
+//         case 0b01010011: return 14; // 1257     - Eb
+//         case 0b01100001: return 14; // 167      - Eb
+//         case 0b01110110: return 14; // 23567    - Eb
+//         case 0b00010000: return 13; // 5        - D
+//         case 0b00110010: return 13; // 256      - D
+//         case 0b01000001: return 13; // 17       - D
+//         case 0b01010110: return 13; // 235      - D
+//         case 0b01100100: return 13; // 367      - D
+//         case 0b01100011: return 13; // 1267     - D
+//         case 0b01110101: return 13; // 13567    - D
+//         case 0b01111000: return 13; // 4567     - D
+//         case 0b00010010: return 12; // 25       - C#
+//         case 0b00100000: return 12; // 6        - C#
+//         case 0b00110001: return 12; // 156      - C#
+//         case 0b01000100: return 12; // 37       - C#
+//         case 0b01000011: return 12; // 127      - C#
+//         case 0b01010101: return 12; // 1357     - C#
+//         case 0b01011000: return 12; // 457      - C#
+//         case 0b01100110: return 12; // 2367     - C#
+//         case 0b01110111: return 12; // 123567   - C#
+//         case 0b01111010: return 12; // 24567    - C#
+//         case 0b00000000: return 11; // 0        - C
+//         case 0b00010001: return 11; // 15       - C
+//         case 0b00100010: return 11; // 26       - C
+//         case 0b00110100: return 11; // 356      - C
+//         case 0b00110011: return 11; // 1256     - C
+//         case 0b01000110: return 11; // 237      - C
+//         case 0b01010111: return 11; // 12357    - C
+//         case 0b01011010: return 11; // 2457     - C
+//         case 0b01100101: return 11; // 1367     - C
+//         case 0b01101000: return 11; // 467      - C
+//         case 0b01111001: return 11; // 14567    - C
+//         case 0b00000010: return 10; // 2        - B
+//         case 0b00010100: return 10; // 35       - B
+//         case 0b00010011: return 10; // 125      - B
+//         case 0b00100001: return 10; // 16       - B
+//         case 0b00110110: return 10; // 2356     - B
+//         case 0b01000101: return 10; // 137      - B
+//         case 0b01001000: return 10; // 47       - B
+//         case 0b01011001: return 10; // 1457     - B
+//         case 0b01100111: return 10; // 12367    - B
+//         case 0b01101010: return 10; // 2467     - B
+//         case 0b01111100: return 10; // 34567    - B
+//         case 0b01111011: return 10; // 124567   - B
+//         case 0b00000001: return 9;  // 1        - Bb
+//         case 0b00010110: return 9;  // 235      - Bb
+//         case 0b00100100: return 9;  // 36       - Bb
+//         case 0b00100011: return 9;  // 126      - Bb
+//         case 0b00110101: return 9;  // 1356     - Bb
+//         case 0b00111000: return 9;  // 456      - Bb
+//         case 0b01000111: return 9;  // 1237     - Bb
+//         case 0b01001010: return 9;  // 247      - Bb
+//         case 0b01011100: return 9;  // 3457     - Bb
+//         case 0b01011011: return 9;  // 12457    - Bb
+//         case 0b01101001: return 9;  // 1467     - Bb
+//         case 0b01111110: return 9;  // 234567   - Bb
+//         case 0b00000100: return 8;  // 3        - A
+//         case 0b00000011: return 8;  // 12       - A
+//         case 0b00010101: return 8;  // 135      - A
+//         case 0b00011000: return 8;  // 45       - A
+//         case 0b00100110: return 8;  // 236      - A
+//         case 0b00110111: return 8;  // 12356    - A
+//         case 0b00111010: return 8;  // 2456     - A
+//         case 0b01001001: return 8;  // 147      - A
+//         case 0b01011110: return 8;  // 23457    - A
+//         case 0b01101100: return 8;  // 3467     - A
+//         case 0b01101011: return 8;  // 12467    - A
+//         case 0b01111101: return 8;  // 134567   - A
+//         case 0b00000110: return 7;  // 23       - Ab
+//         case 0b00010111: return 7;  // 1235     - Ab
+//         case 0b00011010: return 7;  // 245      - Ab
+//         case 0b00100101: return 7;  // 136      - Ab
+//         case 0b00101000: return 7;  // 46       - Ab
+//         case 0b00111001: return 7;  // 1456     - Ab
+//         case 0b01001100: return 7;  // 347      - Ab
+//         case 0b01001011: return 7;  // 1247     - Ab
+//         case 0b01011101: return 7;  // 13457    - Ab
+//         case 0b01101110: return 7;  // 23467    - Ab
+//         case 0b01111111: return 7;  // 1234567  - Ab
+//         case 0b00000101: return 6;  // 13       - G
+//         case 0b00001000: return 6;  // 4        - G
+//         case 0b00011001: return 6;  // 145      - G
+//         case 0b00100111: return 6;  // 1236     - G
+//         case 0b00101010: return 6;  // 246      - G
+//         case 0b00111100: return 6;  // 3456     - G
+//         case 0b00111011: return 6;  // 12456    - G
+//         case 0b01001110: return 6;  // 2347     - G
+//         case 0b01011111: return 6;  // 123457   - G
+//         case 0b01101101: return 6;  // 13467    - G
+//         case 0b00000111: return 5;  // 123      - F#
+//         case 0b00001010: return 5;  // 24       - F#
+//         case 0b00011100: return 5;  // 345      - F#
+//         case 0b00011011: return 5;  // 1245     - F#
+//         case 0b00101001: return 5;  // 146      - F#
+//         case 0b00111110: return 5;  // 23456    - F#
+//         case 0b01001101: return 5;  // 1347     - F#
+//         case 0b01101111: return 5;  // 123467   - F#
+//         case 0b00001001: return 4;  // 14       - F
+//         case 0b00011110: return 4;  // 2345     - F
+//         case 0b00101100: return 4;  // 346      - F
+//         case 0b00101011: return 4;  // 1246     - F
+//         case 0b00111101: return 4;  // 13456    - F
+//         case 0b01001111: return 4;  // 12347    - F
+//         case 0b00001100: return 3;  // 34       - E
+//         case 0b00001011: return 3;  // 124      - E
+//         case 0b00011101: return 3;  // 1345     - E
+//         case 0b00101110: return 3;  // 2346     - E
+//         case 0b00111111: return 3;  // 123456   - E
+//         case 0b00001110: return 2;  // 234      - Eb
+//         case 0b00011111: return 2;  // 12345    - Eb
+//         case 0b00101101: return 2;  // 1346     - Eb
+//         case 0b00001101: return 1;  // 134      - D
+//         case 0b00101111: return 1;  // 12346    - D
+//         case 0b00001111: return 0;  // 1234     - C#
+//         default: return 11; // default to middle C
+//     }
+// }
 static inline uint8_t read_octave_shift_reg(PIO pio, uint sm, uint8_t n_reads) {
     // reads n times to clear fifo and returns most recent value
     uint8_t data_in_arr[n_reads];
@@ -335,17 +353,17 @@ static inline uint32_t read_i2c(uint8_t i2c_addr, uint8_t reg_addr, uint32_t dat
     // Implement I2C read logic here
     return data; // Placeholder return value
 }
-static inline uint32_t read_breath_sensor(uint32_t loopback_val) {
+static inline uint32_t read_breath_sensor(void) {
     float V_in = read_adc(breath_sensor_adc_pin);
-    return interpf2i(V_in,evi_config->breath_curve_in,evi_config->breath_curve_out);
+    return interpf2i(V_in,evi_config.breath_curve_in,evi_config.breath_curve_out);
 }
-static inline uint32_t read_bite_sensor(uint32_t loopback_val) {
+static inline uint32_t read_bite_sensor(void) {
     float V_in = read_adc(bite_sensor_adc_pin);
-    return interpf2i(V_in,evi_config->bite_curve_in,evi_config->bite_curve_out);
+    return interpf2i(V_in,evi_config.bite_curve_in,evi_config.bite_curve_out);
 }
 static inline uint32_t read_extra_controller(uint32_t loopback_val) {
-    uint32_t C_in = read_i2c(I2C_ADDR_TS,REG_ADDR_TS,0x00);
-    return interpi2i(C_in,evi_config->extra_ctrl_curve_in,evi_config->extra_ctrl_curve_out);
+    uint32_t C_in = read_i2c(I2C_ADDR_TS,REG_ADDR_TS,loopback_val);
+    return interpi2i(C_in,evi_config.extra_ctrl_curve_in,evi_config.extra_ctrl_curve_out);
 }
 static inline uint32_t read_vibrato_sensor(uint32_t loopback_val) {
     // read capaciance to digital converter over I2C
@@ -361,17 +379,22 @@ static inline uint32_t get_note(uint16_t loopback_val) {
     // Read octave data
     uint8_t d_oct_in = read_octave_shift_reg(pio_in, sm_in, n);
     // Read touch (trumpet) keys
-    uint32_t d_keys_in = read_i2c(I2C_ADDR_TS, REG_ADDR_TS, loopback_val);
+    uint32_t d_keys_in;
+    if (usb_keyboard_input) {
+        d_keys_in = usb_keyboard_data;
+    }
+    else {
+        d_keys_in = read_i2c(I2C_ADDR_TS, REG_ADDR_TS, loopback_val);
+    }
     // octave touch bar (1st bit) OR with 4th (pinkie if I add it) key
-    d_keys_in |= (d_oct_in & 0b0001) << 4;
-    uint8_t d_sus_in = (d_keys_in & 0x100) >> 8; // 9th key is sustain
+    d_keys_in |= (d_oct_in & 0b0001) << 3;
     // just take the 8 lsb for key data
     d_keys_in &= 0xFF;
     // Remove 1st bit since redundant, decode octave roller gray code
     d_oct_in = d_oct_in>>1;
     uint8_t n_oct = decode_gray_code(d_oct_in, false);
     // printf("Octave input: 0x%01X, decoded: 0x%01X\n", d_oct_in, n_oct);
-    uint32_t n_keys = decode_keys_lut(d_keys_in);
+    uint32_t n_keys = decode_keys_arithm(d_keys_in);
     // const char * note = note_names[n_keys];
     uint32_t n_note = n_keys + 12*n_oct + BASE_NOTE; // shift octave to be above
     // printf("octave input: 0b%03b, val: %d keys input: 0b%07b, val: %d\n", d_oct_in, n_oct, d_keys_in, n_keys);
@@ -383,9 +406,9 @@ midi_input_event_t read_midi_inputs_process(uint32_t loopback_val) {
     // read octave and keys, decode to midi note value
     inputs.note = get_note(loopback_val);
     // velocity, histeresis for note on/off
-    inputs.breath_ctrl_val = read_breath_sensor(0xFFFFFFFF);
-    inputs.bite_ctrl_val = read_bite_sensor(0x0);
-    inputs.extra_ctrl_val = read_extra_controller(0x0);
+    inputs.breath_sens_val = read_breath_sensor();
+    inputs.bite_sens_val = read_bite_sensor();
+    inputs.extra_ctrl_sens_val = read_extra_controller(0x0);
     inputs.vibrato = read_vibrato_sensor(0x0);
     inputs.pitch_bend = read_pitch_bend_sensor(0x0);
     inputs.timestamp = (uint16_t) (time_us_32() >> 5); // shift to be 32us resolution for usb midi2.0 standard

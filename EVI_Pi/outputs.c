@@ -45,3 +45,13 @@ void led_blink_process(void) {
         blink_timeout = make_timeout_time_ms(blink_interval_ms);
     }
 }
+
+// Invoked when device is mounted
+void tud_mount_cb(void) {
+    blink_interval_ms = BLINK_MOUNTED;
+}
+
+// Invoked when device is unmounted
+void tud_umount_cb(void) {
+    blink_interval_ms = BLINK_NOT_MOUNTED;
+}

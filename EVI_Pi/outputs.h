@@ -24,5 +24,7 @@ void led_blink_single(uint32_t duration_ms);
 void led_blink_double(uint32_t duration_ms);
 void led_blink_triple(uint32_t duration_ms);
 void led_blink_process(void);
+void tud_mount_cb(void);
+void tud_umount_cb(void);
 
 #endif // OUTPUTS_H

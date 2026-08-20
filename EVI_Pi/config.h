@@ -13,7 +13,7 @@
 
 // 64KB filesystem size
 #ifndef FS_SIZE
-    #define FS_SIZE (64 * 1024)
+    #define FS_SIZE (32 * FLASH_SECTOR_SIZE)
 #endif
 
 #ifdef PICO_CYW43_SUPPORTED
@@ -74,16 +74,21 @@ typedef struct EVIConfig {
     uint32_t extra_ctrl_curve_out[CAL_CURVE_SIZE];
 } evi_config_t;
 
-extern evi_config_t *evi_config;
+extern evi_config_t evi_config;
 extern struct lfs_config *lfs_cfg;
 extern lfs_t lfs;
 extern lfs_file_t *config_file;
+extern char dir_path[8];
+extern char file_path[24];
 
-extern const char mapping_names[5][32];
+extern const char mapping_names[5][24];
 
 void init_lfs(void);
+void read_config_file(evi_config_t *config);
+void write_config_file(evi_config_t config);
+void reset_config_file(void);
+void update_config(evi_config_t *config, evi_config_t new_config);
+void init_default_config(evi_config_t *config);
 int init_config(evi_config_t *config);
-void update_config(evi_config_t * config, evi_config_t new_config);
-void write_config_file(evi_config_t * config);
 
 #endif // CONFIG_H

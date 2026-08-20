@@ -47,16 +47,19 @@ extern uint data3_in_pin;
 extern float clk_div;
 
 // initialize adc pins
-extern uint breath_ctrl_adc_pin;
+extern uint breath_sensor_adc_pin;
 extern uint bite_sensor_adc_pin;
 extern float conversion_factor;
+
+extern bool usb_keyboard_input;
+extern uint8_t usb_keyboard_data;
 
 // state for keeping track of midi events
 typedef struct MIDIInputEvent {
     uint8_t note;
-    uint32_t breath_ctrl_val;
-    uint32_t bite_ctrl_val;
-    uint32_t extra_ctrl_val;
+    uint32_t breath_sens_val;
+    uint32_t bite_sens_val;
+    uint32_t extra_ctrl_sens_val;
     uint32_t vibrato;
     uint32_t pitch_bend;
     uint16_t timestamp;
@@ -80,13 +83,17 @@ typedef struct MenuInputFIFO {
 
 void init_pios(void);
 void deinit_pios(void);
-void init_adc_gpios(void);
+
 void init_menu_inputs(void);
 void deinit_menu_inputs(void);
 bool menu_inputs_isempty(void);
 bool menu_inputs_isfull(void);
 menu_input_event_t get_menu_input(void);
 void menu_inputs_process(void);
+
+void init_adc_gpios(void);
+float read_adc(int pin);
+
 midi_input_event_t read_midi_inputs_process(uint32_t loopback_val);
 
 #endif // INPUTS_H

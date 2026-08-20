@@ -70,7 +70,7 @@ typedef struct MIDIState{
 } midi_state_t;
 
 extern midi_ctrl_mapping_t *midi_config;
-extern midi_state_t *midi_state;
+extern midi_state_t midi_state;
 extern bool midi_state_change;
 extern char note_names[128][8];
 

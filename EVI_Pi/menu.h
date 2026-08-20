@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "tusb.h"
+#include "pico_lfs.h"
 #include "config.h"
 #include "usb_midi2.h"
 #include "inputs.h"

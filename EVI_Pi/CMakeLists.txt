@@ -64,16 +64,17 @@ if (TARGET tinyusb_device)
     target_link_libraries(EVI_Pi PRIVATE
         pico_stdlib
         pico_cyw43_arch_none
-        pico_time
+        pico_btstack_cyw43
         pico_sync
-        pico-lfs
-        minIni
+        pico_time
         hardware_pio
         hardware_adc
         hardware_i2c
         hardware_sync
         tinyusb_board
         tinyusb_device
+        minIni
+        pico-lfs
     )
     # Add the standard include files to the build
     target_include_directories(
@@ -82,6 +83,8 @@ if (TARGET tinyusb_device)
     target_compile_definitions(EVI_Pi PRIVATE
         LFS_THREADSAFE=1
         LFS_NO_DEBUG=1
+        LFS_NO_ASSERT=1
+        PICO_CYW43_SUPPORTED=1
     )
     pico_add_extra_outputs(EVI_Pi)
 elseif(PICO_ON_DEVICE)

@@ -57,16 +57,17 @@ typedef struct MIDIState{
     uint16_t velocity;  // 16-bit velocity (MIDI 2.0)
     uint32_t pitch_bend;// 32-bits pitch-bend + vibrato
     // typically used additional controllers
-    uint32_t pressure;  // 32-bits pressure/aftertouch
-    uint32_t portamento;// 32-bits portamento (time)
-    uint32_t mod_wheel; // 32-bits modulation wheel
+    uint32_t pressure;        // 32-bits pressure/aftertouch
+    bool portamento_on;       // 32-bits portamento (on/off)
+    uint32_t portamento_time; // 32-bits portamento (time)
+    uint32_t mod_wheel;       // 32-bits modulation wheel
     // all the rest
-    uint32_t breath_ctrl;// 32-bits breath controller
-    bool sustain;       // sustain save as bool and translate to 0xFFFF/0x0000 when sending
-    uint32_t filter;    // 32-bits filter cutoff
-    uint32_t foot_ctrl; // 32-bits foot controller
-    uint32_t ch_volume; // 32-bits channel volume
-    uint32_t exp_ctrl;  // 32-bits expression controller
+    uint32_t breath_ctrl; // 32-bits breath controller
+    bool sustain;         // sustain save as bool and translate to 0xFFFF/0x0000 when sending
+    uint32_t filter;      // 32-bits filter cutoff
+    uint32_t foot_ctrl;   // 32-bits foot controller
+    uint32_t ch_volume;   // 32-bits channel volume
+    uint32_t exp_ctrl;    // 32-bits expression controller
 } midi_state_t;
 
 extern midi_ctrl_mapping_t *midi_config;

@@ -109,9 +109,11 @@ void init_default_config(evi_config_t * config) {
     config->pressure     = NO_MAPPING;
     config->pres_default = NOT_ACTIVE;
     config->portamento   = BITE_CTRL;
+    config->port_on_th   = 0x00010000;
+    config->port_off_th  = 0x00010000;
     config->port_default = NOT_ACTIVE;
     config->sustain      = EXTRA_CTRL;
-    config->sus_th       = 0x00001000;
+    config->sus_th       = 0x00010000;
     config->mod_wheel    = NO_MAPPING;
     config->mw_default   = NOT_ACTIVE;
     config->filter       = NO_MAPPING;
@@ -207,6 +209,14 @@ static inline int parse_config(const char *Section, const char *Key, const char 
         // portamento
         else if (strcmp(Key,"portamento")==0) {
             config->portamento = strtol(Value,&endptr,0);
+            return 1;
+        }
+        else if (strcmp(Key,"port_on_th")==0) {
+            config->port_on_th = strtol(Value,&endptr,0);
+            return 1;
+        }
+        else if (strcmp(Key,"port_off_th")==0) {
+            config->port_off_th = strtol(Value,&endptr,0);
             return 1;
         }
         else if (strcmp(Key,"port_default")==0) {
@@ -466,6 +476,14 @@ void write_config_file(evi_config_t config) {
     err = ini_putl("Mappings", "portamento", config.portamento, file_path);
     if (!err) {
         printf("Failed to write portamento mapping to config file\n");
+    }
+    err = ini_putl("Mappings", "port_on_th", config.port_default, file_path);
+    if (!err) {
+        printf("Failed to write portamento on threshold to config file\n");
+    }
+    err = ini_putl("Mappings", "port_off_th", config.port_default, file_path);
+    if (!err) {
+        printf("Failed to write portamento off threshold to config file\n");
     }
     err = ini_putl("Mappings", "port_default", config.port_default, file_path);
     if (!err) {
@@ -776,6 +794,26 @@ void update_config(evi_config_t *config, evi_config_t new_config) {
         err = ini_putl("Mappings", "portamento", config->portamento, file_path);
         if (err) {
             printf("Portamento mapping written to flash\n");
+        } else {
+            printf("Failed to write to flash\n");
+        }
+    }
+    printf("Portamento on threshold: %d set\n", new_config.port_on_th);
+    if (config->port_on_th != new_config.port_on_th) {
+        config->port_on_th = new_config.port_on_th;
+        err = ini_putl("Mappings", "port_on_th", config->port_on_th, file_path);
+        if (err) {
+            printf("Portamento on threshold written to flash\n");
+        } else {
+            printf("Failed to write to flash\n");
+        }
+    }
+    printf("Portamento off threshold: %d set\n", new_config.port_off_th);
+    if (config->port_off_th != new_config.port_off_th) {
+        config->port_off_th = new_config.port_off_th;
+        err = ini_putl("Mappings", "port_off_th", config->port_off_th, file_path);
+        if (err) {
+            printf("Portamento off threshold written to flash\n");
         } else {
             printf("Failed to write to flash\n");
         }

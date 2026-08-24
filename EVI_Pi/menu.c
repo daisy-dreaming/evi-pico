@@ -33,6 +33,8 @@ enum menu_id_n {
     PRESSURE_ENTRY,
     PRES_DEFAULT_ENTRY,
     PORTAMENTO_ENTRY,
+    PORT_ON_TH_ENTRY,
+    PORT_OFF_TH_ENTRY,
     PORT_DEFAULT_ENTRY,
     SUSTAIN_ENTRY,
     SUS_TH_ENTRY,
@@ -623,6 +625,28 @@ static inline void increase_val(void) {
             }
             update_item(current_val);
             break;
+        case PORT_ON_TH_ENTRY:
+            max_val = (1ULL<<32) - 1;
+            inc = 0x01000000;
+            if (current_val + inc <= max_val) {
+                current_val+=inc;
+            }
+            else {
+                current_val=max_val;
+            }
+            update_item(current_val);
+            break;
+        case PORT_OFF_TH_ENTRY:
+            max_val = (1ULL<<32) - 1;
+            inc = 0x01000000;
+            if (current_val + inc <= max_val) {
+                current_val+=inc;
+            }
+            else {
+                current_val=max_val;
+            }
+            update_item(current_val);
+            break;
         case PORT_DEFAULT_ENTRY:
             max_val = (1ULL<<32) - 1;
             inc = 0x01000000;
@@ -972,6 +996,34 @@ static inline void decrease_val(void) {
             }
             update_item(current_val);
             break;
+        case PORT_ON_TH_ENTRY:
+            max_val = (1ULL<<32) - 1;
+            inc = 0x01000000;
+            if (current_val == max_val) {
+                current_val = max_val - inc + 1;
+            }
+            else if (current_val - inc >= 0) {
+                current_val -= inc;
+            }
+            else {
+                current_val = 0;
+            }
+            update_item(current_val);
+            break;
+        case PORT_OFF_TH_ENTRY:
+            max_val = (1ULL<<32) - 1;
+            inc = 0x01000000;
+            if (current_val == max_val) {
+                current_val = max_val - inc + 1;
+            }
+            else if (current_val - inc >= 0) {
+                current_val -= inc;
+            }
+            else {
+                current_val = 0;
+            }
+            update_item(current_val);
+            break;
         case PORT_DEFAULT_ENTRY:
             max_val = (1ULL<<32) - 1;
             inc = 0x01000000;
@@ -1147,9 +1199,10 @@ static inline void decrease_val(void) {
 }
 static inline void save_value_menu(uint64_t sel) {
     switch (sel) {
+        menu_entry_t current_menu;
         case SAVE_VAL_TO_CONFIG:
             menu_pop(); // save value
-            menu_entry_t current_menu = menu_peek();
+            current_menu = menu_peek();
             current_menu.data(current_menu.param);
             menu_pop(); // prev entry
             update_config(&evi_config,config_buffer);
@@ -1157,7 +1210,7 @@ static inline void save_value_menu(uint64_t sel) {
         case SAVE_VALUE:
             // save to local config
             menu_pop(); // save value
-            menu_entry_t current_menu = menu_peek();
+            current_menu = menu_peek();
             current_menu.data(current_menu.param);
             menu_pop(); // prev entry
             break;
@@ -1261,7 +1314,7 @@ static inline void velocity_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void pres_default_entry(uint32_t val) {
+static inline void pres_default_entry(uint64_t val) {
     config_buffer.pres_default = val;
 }
 static inline void pressure_entry(uint64_t val) {
@@ -1278,7 +1331,13 @@ static inline void pressure_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void port_default_entry(uint32_t val) {
+static inline void port_on_th_entry(uint64_t val) {
+    config_buffer.port_on_th = val;
+}
+static inline void port_off_th_entry(uint64_t val) {
+    config_buffer.port_off_th = val;
+}
+static inline void port_default_entry(uint64_t val) {
     config_buffer.port_default = val;
 }
 static inline void portamento_entry(uint64_t val) {
@@ -1298,10 +1357,10 @@ static inline void portamento_entry(uint64_t val) {
 static inline void sustain_entry(uint64_t val) {
     config_buffer.sustain = val;
 }
-static inline void sus_th_entry(uint32_t val) {
+static inline void sus_th_entry(uint64_t val) {
     config_buffer.sus_th = val;
 }
-static inline void mw_default_entry(uint32_t val) {
+static inline void mw_default_entry(uint64_t val) {
     config_buffer.mw_default = val;
 }
 static inline void mod_wheel_entry(uint64_t val) {
@@ -1318,7 +1377,7 @@ static inline void mod_wheel_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void fltr_default_entry(uint32_t val) {
+static inline void fltr_default_entry(uint64_t val) {
     config_buffer.fltr_default = val;
 }
 static inline void filter_entry(uint64_t val) {
@@ -1335,7 +1394,7 @@ static inline void filter_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void fc_default_entry(uint32_t val) {
+static inline void fc_default_entry(uint64_t val) {
     config_buffer.fc_default = val;
 }
 static inline void foot_ctrl_entry(uint64_t val) {
@@ -1352,7 +1411,7 @@ static inline void foot_ctrl_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void chv_default_entry(uint32_t val) {
+static inline void chv_default_entry(uint64_t val) {
     config_buffer.chv_default = val;
 }
 static inline void ch_volume_entry(uint64_t val) {
@@ -1369,7 +1428,7 @@ static inline void ch_volume_entry(uint64_t val) {
         menu_push(current_menu);
     }
 }
-static inline void ec_default_entry(uint32_t val) {
+static inline void ec_default_entry(uint64_t val) {
     config_buffer.ec_default = val;
 }
 static inline void exp_ctrl_entry(uint64_t val) {
@@ -1498,7 +1557,7 @@ static inline void print_midi_state(void) {
     printf("  velocity: 0x%04X\n", midi_state.velocity);
     printf("  pitch bend: 0x%08X\n", midi_state.pitch_bend);
     printf("  pressure: 0x%08X\n", midi_state.pressure);
-    printf("  portamento: 0x%08X\n", midi_state.portamento);
+    printf("  portamento: %s, time = 0x%08X\n", (midi_state.portamento_on) ? "on" : "off", midi_state.portamento_time);
     printf("  modulation wheel: 0x%08X\n", midi_state.mod_wheel);
     printf("  breath controller: 0x%08X\n", midi_state.breath_ctrl);
     printf("  sustain: %s\n", midi_state.sustain ? "on" : "off");
@@ -1526,6 +1585,8 @@ static inline void print_config(evi_config_t config) {
     printf("    Pressure mapping                    = %s\n", mapping_names[config.pressure]);
     printf("    Pressure default value              = %d\n", config.pres_default);
     printf("    Portamento mapping                  = %s\n", mapping_names[config.portamento]);
+    printf("    Portamento on threshold             = %d\n", config.port_on_th);
+    printf("    Portamento off threshold            = %d\n", config.port_off_th);
     printf("    Portamento default value            = %d\n", config.port_default);
     printf("    Sustain mapping                     = %s\n", mapping_names[config.sustain]);
     printf("    Sustain threshold                   = %d\n", config.sus_th);
@@ -1746,6 +1807,18 @@ static inline void mappings_menu(uint64_t menu_select) {
             entry.menu_id = PORTAMENTO_ENTRY;
             entry.param = evi_config.portamento;
             entry.data = (menu_fn)&portamento_entry;
+            menu_push(entry);
+            break;
+        case PORT_ON_TH_ENTRY:
+            entry.menu_id = PORT_ON_TH_ENTRY;
+            entry.param = evi_config.port_on_th;
+            entry.data = (menu_fn)&port_on_th_entry;
+            menu_push(entry);
+            break;
+        case PORT_OFF_TH_ENTRY:
+            entry.menu_id = PORT_OFF_TH_ENTRY;
+            entry.param = evi_config.port_off_th;
+            entry.data = (menu_fn)&port_off_th_entry;
             menu_push(entry);
             break;
         case PORT_DEFAULT_ENTRY:
@@ -2204,20 +2277,22 @@ static inline uint64_t parse_usb_input(char* usb_in,int *err) {
                     case 5: return PRESSURE_ENTRY;
                     case 6: return PRES_DEFAULT_ENTRY;
                     case 7: return PORTAMENTO_ENTRY;
-                    case 8: return PORT_DEFAULT_ENTRY;
-                    case 9: return SUSTAIN_ENTRY;
-                    case 10: return SUS_TH_ENTRY;
-                    case 11: return MOD_WHEEL_ENTRY;
-                    case 12: return MW_DEFAULT_ENTRY;
-                    case 13: return FILTER_ENTRY;
-                    case 14: return FLTR_DEFAULT_ENTRY;
-                    case 15: return FOOT_CTRL_ENTRY;
-                    case 16: return FC_DEFAULT_ENTRY;
-                    case 17: return CH_VOLUME_ENTRY;
-                    case 18: return CHV_DEFAULT_ENTRY;
-                    case 19: return EXP_CTRL_ENTRY;
-                    case 20: return EC_DEFAULT_ENTRY;
-                    case 21: return EXIT;
+                    case 8: return PORT_ON_TH_ENTRY;
+                    case 9: return PORT_OFF_TH_ENTRY;
+                    case 10: return PORT_DEFAULT_ENTRY;
+                    case 11: return SUSTAIN_ENTRY;
+                    case 12: return SUS_TH_ENTRY;
+                    case 13: return MOD_WHEEL_ENTRY;
+                    case 14: return MW_DEFAULT_ENTRY;
+                    case 15: return FILTER_ENTRY;
+                    case 16: return FLTR_DEFAULT_ENTRY;
+                    case 17: return FOOT_CTRL_ENTRY;
+                    case 18: return FC_DEFAULT_ENTRY;
+                    case 19: return CH_VOLUME_ENTRY;
+                    case 20: return CHV_DEFAULT_ENTRY;
+                    case 21: return EXP_CTRL_ENTRY;
+                    case 22: return EC_DEFAULT_ENTRY;
+                    case 23: return EXIT;
                     default: return (uint64_t) -1;
                 }
             }
@@ -2577,45 +2652,49 @@ static inline void print_menu_usb_interface(void) {
             printf("-------------\n");
             printf("1) Breath controller:      %s\n", mapping_names[config_buffer.breath_ctrl]);
             if (config_buffer.breath_ctrl==CONST) {
-            printf("2) Value: %d\n", config_buffer.bc_default);
+                printf("2) Value: %d\n", config_buffer.bc_default);
             }
             printf("3) Velocity:               %s\n", mapping_names[config_buffer.velocity]);
             if (config_buffer.vel_default==CONST) {
-            printf("4) Value: %d\n", config_buffer.vel_default);
+                printf("4) Value: %d\n", config_buffer.vel_default);
             }
             printf("5) Pressure:               %s\n", mapping_names[config_buffer.pressure]);
             if (config_buffer.pressure==CONST) {
-            printf("6) Value: %d\n", config_buffer.pres_default);
+                printf("6) Value: %d\n", config_buffer.pres_default);
             }
             printf("7) Portamento:             %s\n", mapping_names[config_buffer.portamento]);
+            if (config_buffer.portamento) {
+                printf("8) On threshold: %d\n", config_buffer.port_on_th);
+                printf("9) On threshold: %d\n", config_buffer.port_off_th);
+            }
             if (config_buffer.portamento==CONST) {
-            printf("8) Port Default: %d\n", config_buffer.port_default);
+                printf("10) Value: %d\n", config_buffer.port_default);
             }
-            printf("9) Sustain:                %s\n", mapping_names[config_buffer.sustain]);
+            printf("11) Sustain:                %s\n", mapping_names[config_buffer.sustain]);
             if (config_buffer.sustain) {
-            printf("10) Threshold: %u\n", config_buffer.sus_th);
+                printf("12) Threshold: %u\n", config_buffer.sus_th);
             }
-            printf("11) Modulation Wheel:      %s\n", mapping_names[config_buffer.mod_wheel]);
+            printf("13) Modulation Wheel:      %s\n", mapping_names[config_buffer.mod_wheel]);
             if (config_buffer.mod_wheel==CONST) {
-            printf("12) Value: %d\n", config_buffer.mw_default);
+                printf("14) Value: %d\n", config_buffer.mw_default);
             }
-            printf("13) Filter:                %s\n", mapping_names[config_buffer.filter]);
+            printf("15) Filter:                %s\n", mapping_names[config_buffer.filter]);
             if (config_buffer.filter) {
-            printf("14) Value: %d\n", config_buffer.fltr_default);
+                printf("16) Value: %d\n", config_buffer.fltr_default);
             }
-            printf("15) Foot Controller:       %s\n", mapping_names[config_buffer.foot_ctrl]);
+            printf("17) Foot Controller:       %s\n", mapping_names[config_buffer.foot_ctrl]);
             if (config_buffer.foot_ctrl) {
-            printf("16) Value: %d\n", config_buffer.fc_default);
+                printf("18) Value: %d\n", config_buffer.fc_default);
             }
-            printf("17) Channel Volume:        %s\n", mapping_names[config_buffer.ch_volume]);
+            printf("19) Channel Volume:        %s\n", mapping_names[config_buffer.ch_volume]);
             if (config_buffer.ch_volume) {
-            printf("18) Value: %d\n", config_buffer.chv_default);
+                printf("20) Value: %d\n", config_buffer.chv_default);
             }
-            printf("19) Expression controller: %s\n", mapping_names[config_buffer.exp_ctrl]);
+            printf("21) Expression controller: %s\n", mapping_names[config_buffer.exp_ctrl]);
             if (config_buffer.exp_ctrl) {
-            printf("20) Value: %d\n", config_buffer.ec_default);
+                printf("22) Value: %d\n", config_buffer.ec_default);
             }
-            printf("21) Back\n");
+            printf("23) Back\n");
             printf("Enter choice: ");
             break;
         case CALIBRATION_MENU:
@@ -2753,6 +2832,14 @@ static inline void print_menu_usb_interface(void) {
             printf("Extra controller  = 4\n");
             printf("-------------\n");
             printf("Enter new mapping: ");
+            break;
+        case PORT_ON_TH_ENTRY:
+            printf("\rPortamento on thresh. selected\n");
+            printf("Enter new value: ");
+            break;
+        case PORT_OFF_TH_ENTRY:
+            printf("\rPortamento off thresh. selected\n");
+            printf("Enter new value: ");
             break;
         case PORT_DEFAULT_ENTRY:
             printf("\rPortamento const. val. selected\n");
